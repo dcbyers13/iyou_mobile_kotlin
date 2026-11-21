@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="canvas_dark">#0B0F19</color>
+    <color name="surface_dark">#161E2E</color>
+    <color name="border_dark">#1F2937</color>
+    <color name="primary_blue">#3B82F6</color>
+    <color name="accent_violet">#8B5CF6</color>
+    <color name="text_slate_100">#F1F5F9</color>
+    <color name="text_slate_400">#94A3B8</color>
+</resources>

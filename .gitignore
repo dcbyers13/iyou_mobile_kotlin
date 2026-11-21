@@ -1,0 +1,11 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+*/build
+rust/did_rust_uniffi/target/
+captures
+.externalNativeBuild
+.cxx

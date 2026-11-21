@@ -1,0 +1,42 @@
+package me.iyou.mobile.core.domain.state
+
+import me.iyou.mobile.core.domain.models.AirlockInvite
+import me.iyou.mobile.core.domain.models.AuthChallenge
+import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
+import me.iyou.mobile.core.domain.models.Persona
+
+/**
+ * Platform-agnostic Enclave Intent hierarchy (1:1 Swift parity).
+ */
+sealed class EnclaveIntent {
+    object Bootstrap : EnclaveIntent()
+    object CheckInitialization : EnclaveIntent()
+    object CreateNewEnclave : EnclaveIntent()
+    data class ImportSeedBytes(val bytes: ByteArray) : EnclaveIntent()
+    data class PairDesktop(val payloadUri: String, val pin: String) : EnclaveIntent()
+    object DismissPairing : EnclaveIntent()
+    object UnlockEnclave : EnclaveIntent()
+    object UnlockWithBiometrics : EnclaveIntent()
+    data class UnlockWithPassphrase(val passphrase: String) : EnclaveIntent()
+    data class SetUnlockMode(
+        val newMode: EnclaveUnlockMode,
+        val currentPassphrase: String?,
+        val newPassphrase: String?
+    ) : EnclaveIntent()
+    data class UpdatePersonaLabel(val didKey: String, val newLabel: String) : EnclaveIntent()
+    data class SetSimpleMode(val enabled: Boolean) : EnclaveIntent()
+    data class AddRelayEndpoint(val endpointUrl: String) : EnclaveIntent()
+    data class RemoveRelayEndpoint(val endpointUrl: String) : EnclaveIntent()
+    data class SelectRelayEndpoint(val endpointUrl: String) : EnclaveIntent()
+    object LockNow : EnclaveIntent()
+    object LockImmediately : EnclaveIntent()
+    data class SetGraceWindow(val duration: GraceWindowDuration) : EnclaveIntent()
+    data class SelectPersona(val persona: Persona) : EnclaveIntent()
+    data class HandleScannedUri(val uriString: String) : EnclaveIntent()
+    data class ApproveChallenge(val challenge: AuthChallenge, val persona: Persona) : EnclaveIntent()
+    object RejectChallenge : EnclaveIntent()
+    data class RedeemInvite(val invite: AirlockInvite) : EnclaveIntent()
+    object DismissChallengeSuccess : EnclaveIntent()
+    object ProbeRelay : EnclaveIntent()
+    object PurgeMemory : EnclaveIntent()
+}

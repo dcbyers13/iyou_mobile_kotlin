@@ -1,0 +1,213 @@
+package me.iyou.mobile.crypto
+
+import kotlinx.serialization.json.Json
+import me.iyou.mobile.core.crypto.DidRustBridge
+import me.iyou.mobile.core.crypto.MobilePairingSession
+import me.iyou.mobile.core.crypto.SealedEnvelope
+import me.iyou.mobile.core.crypto.SecureSeedBuffer
+import me.iyou.mobile.core.domain.models.AirlockInvite
+import me.iyou.mobile.core.domain.models.EnclaveError
+import me.iyou.mobile.core.domain.models.Persona
+import me.iyou.mobile.core.domain.models.VerifiablePresentation
+import uniffi.did_rust_uniffi.DidFfiException
+
+/**
+ * Production bridge calling native Rust UniFFI bindings generated in `uniffi.did_rust_uniffi`.
+ */
+class LiveDidRustBridge : DidRustBridge {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    override fun generateRootSeed(): ByteArray {
+        return uniffi.did_rust_uniffi.generateRootSeed()
+    }
+
+    override fun derivePersona(rootSeed: SecureSeedBuffer, index: Long): Persona {
+        if (!rootSeed.isValid) {
+            throw EnclaveError.SessionLocked
+        }
+        val seedBytes = rootSeed.copyBytes()
+        return try {
+            val ffiPersona = uniffi.did_rust_uniffi.derivePersona(seedBytes, index.toUInt())
+            Persona(
+                level = ffiPersona.level.toInt(),
+                index = ffiPersona.derivationIndex.toLong(),
+                didKey = ffiPersona.didKey,
+                label = when (ffiPersona.level.toInt()) {
+                    0 -> "Root Anchor (L0)"
+                    1 -> "Public Persona (L1)"
+                    else -> "Contextual Persona (L${ffiPersona.derivationIndex})"
+                }
+            )
+        } catch (e: DidFfiException.RootAnchorRestricted) {
+            throw EnclaveError.RootAnchorRestricted
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Derivation failed")
+        }
+    }
+
+    override fun signPresentation(
+        seed: SecureSeedBuffer,
+        persona: Persona,
+        challenge: String,
+        idpOrigin: String
+    ): VerifiablePresentation {
+        if (!seed.isValid) {
+            throw EnclaveError.SessionLocked
+        }
+        if (persona.isRootAnchor) {
+            throw EnclaveError.RootAnchorRestricted
+        }
+        val seedBytes = seed.copyBytes()
+        return try {
+            val vpJson = uniffi.did_rust_uniffi.signOobChallengeVp(
+                rootSeed = seedBytes,
+                derivationIndex = persona.index.toUInt(),
+                challengeUuid = challenge,
+                idpOrigin = idpOrigin
+            )
+            json.decodeFromString<VerifiablePresentation>(vpJson)
+        } catch (e: DidFfiException.RootAnchorRestricted) {
+            throw EnclaveError.RootAnchorRestricted
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Signing failed")
+        }
+    }
+
+    override fun verifyPresentation(vp: VerifiablePresentation): Boolean {
+        val vpJson = json.encodeToString(VerifiablePresentation.serializer(), vp)
+        return try {
+            uniffi.did_rust_uniffi.verifyPresentation(vpJson)
+        } catch (e: DidFfiException) {
+            false
+        }
+    }
+
+    override fun inspectAirlockInvite(token: String): AirlockInvite {
+        return try {
+            val ffiInvite = uniffi.did_rust_uniffi.parseAirlockInvite(token)
+            AirlockInvite(
+                rawToken = ffiInvite.rawToken,
+                sponsorDid = ffiInvite.sponsorDid,
+                issuedAtEpochMs = ffiInvite.issuedAtEpoch * 1000L,
+                expiresAtEpochMs = ffiInvite.expiresAtEpoch * 1000L,
+                scope = ffiInvite.scope
+            )
+        } catch (e: DidFfiException) {
+            throw EnclaveError.AirlockBlocked(e.message ?: "Invalid invitation token")
+        }
+    }
+
+    override fun decryptPairingPayload(payloadUri: String, pin: String): ByteArray {
+        return try {
+            uniffi.did_rust_uniffi.decryptPairingPayload(payloadUri, pin)
+        } catch (e: DidFfiException.DecryptionFailed) {
+            throw EnclaveError.PairingDecryptionFailed("Decryption failed. Check 6-character PIN.")
+        } catch (e: DidFfiException) {
+            throw EnclaveError.PairingDecryptionFailed(e.message ?: "Decryption error")
+        }
+    }
+
+    override fun encryptPairingPayload(seed: ByteArray, pin: String): String {
+        return try {
+            uniffi.did_rust_uniffi.encryptPairingPayload(seed, pin)
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Encryption failed")
+        }
+    }
+
+    override fun beginMobilePairing(
+        frameId: String,
+        deviceDid: String,
+        deviceName: String,
+        verificationCode: String
+    ): MobilePairingSession {
+        return try {
+            val session = uniffi.did_rust_uniffi.beginMobilePairing(
+                frameId = frameId,
+                deviceDid = deviceDid,
+                deviceName = deviceName,
+                verificationCode = verificationCode
+            )
+            MobilePairingSession(
+                sessionId = session.sessionId,
+                mobileX25519PubHex = session.mobileX25519PubHex,
+                ackUri = session.ackUri
+            )
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Begin pairing failed")
+        }
+    }
+
+    override fun buildPairingRelayEvent(
+        frameId: String,
+        mobileX25519PubHex: String,
+        deviceDid: String,
+        deviceName: String,
+        verificationCode: String
+    ): String {
+        return try {
+            uniffi.did_rust_uniffi.buildPairingRelayEvent(
+                frameId = frameId,
+                mobileX25519PubHex = mobileX25519PubHex,
+                deviceDid = deviceDid,
+                deviceName = deviceName,
+                verificationCode = verificationCode
+            )
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Build relay event failed")
+        }
+    }
+
+    override fun extractSealedEnvelopeFromRelayEvent(eventJson: String): SealedEnvelope {
+        return try {
+            val env = uniffi.did_rust_uniffi.extractSealedEnvelopeFromRelayEvent(eventJson)
+            SealedEnvelope(
+                frameId = env.frameId,
+                deviceDid = env.deviceDid,
+                ivB64 = env.ivB64,
+                ciphertextB64 = env.ciphertextB64
+            )
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Extract envelope failed")
+        }
+    }
+
+    override fun completeMobilePairing(
+        sessionId: String,
+        desktopX25519PubHex: String,
+        desktopNonceHex: String,
+        deviceDid: String,
+        sealedPayload: String
+    ): ByteArray {
+        return try {
+            uniffi.did_rust_uniffi.completeMobilePairing(
+                sessionId = sessionId,
+                desktopX25519PubHex = desktopX25519PubHex,
+                desktopNonceHex = desktopNonceHex,
+                deviceDid = deviceDid,
+                sealedPayload = sealedPayload
+            )
+        } catch (e: DidFfiException) {
+            throw EnclaveError.PairingDecryptionFailed(e.message ?: "Complete pairing failed")
+        }
+    }
+
+    override fun wrapSeedWithPassphrase(seed: ByteArray, passphrase: String): String {
+        return try {
+            uniffi.did_rust_uniffi.wrapSeedWithPassphrase(seed, passphrase)
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Passphrase wrap failed")
+        }
+    }
+
+    override fun unwrapSeedWithPassphrase(wrappedJson: String, passphrase: String): ByteArray {
+        return try {
+            uniffi.did_rust_uniffi.unwrapSeedWithPassphrase(wrappedJson, passphrase)
+        } catch (e: DidFfiException) {
+            throw EnclaveError.PairingDecryptionFailed("Incorrect passphrase or corrupted envelope")
+        }
+    }
+}

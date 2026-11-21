@@ -1,0 +1,50 @@
+package me.iyou.mobile.core.domain.usecases
+
+import me.iyou.mobile.core.crypto.DidRustBridge
+import me.iyou.mobile.core.crypto.EnclaveSessionManager
+import me.iyou.mobile.core.domain.models.AuthChallenge
+import me.iyou.mobile.core.domain.models.EnclaveError
+import me.iyou.mobile.core.domain.models.MobileVerifyResponse
+import me.iyou.mobile.core.domain.models.Persona
+import me.iyou.mobile.core.network.IdpVerifyClient
+
+interface SignChallengeUseCase {
+    suspend fun execute(challenge: AuthChallenge, persona: Persona): MobileVerifyResponse
+}
+
+class DefaultSignChallengeUseCase(
+    private val sessionManager: EnclaveSessionManager,
+    private val cryptoBridge: DidRustBridge,
+    private val idpClient: IdpVerifyClient
+) : SignChallengeUseCase {
+
+    override suspend fun execute(challenge: AuthChallenge, persona: Persona): MobileVerifyResponse {
+        // 1. Structural domain guard: Level 0 master anchor must never sign routine challenges
+        if (persona.isRootAnchor) {
+            throw EnclaveError.RootAnchorRestricted
+        }
+
+        // 2. Enforce 300s challenge TTL
+        if (challenge.isExpired()) {
+            throw EnclaveError.ChallengeExpired
+        }
+
+        // 3. Obtain unlocked root seed from memory session manager
+        val seed = sessionManager.getUnlockedSeed()
+
+        // 4. Construct Verifiable Presentation via UniFFI bridge
+        val vp = cryptoBridge.signPresentation(
+            seed = seed,
+            persona = persona,
+            challenge = challenge.challengeId.toString(),
+            idpOrigin = challenge.idpOrigin.toString()
+        )
+
+        // 5. POST to IdP /auth/mobile-verify/ and map response
+        return idpClient.verify(
+            idpOrigin = challenge.idpOrigin,
+            presentation = vp,
+            challenge = challenge.challengeId.toString()
+        )
+    }
+}

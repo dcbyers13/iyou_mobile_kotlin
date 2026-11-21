@@ -1,0 +1,35 @@
+package me.iyou.mobile.core.domain.state
+
+import me.iyou.mobile.core.domain.models.AirlockInvite
+import me.iyou.mobile.core.domain.models.AuthChallenge
+import me.iyou.mobile.core.domain.models.EnclaveError
+import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
+import me.iyou.mobile.core.domain.models.Persona
+
+/**
+ * Platform-agnostic Enclave View State (1:1 Swift parity).
+ */
+data class EnclaveViewState(
+    val status: EnclaveStatus = EnclaveStatus.Booting,
+    val graceWindow: GraceWindowDuration = GraceWindowDuration.FIVE_MINUTES,
+    val activePersona: Persona = Persona(
+        level = 1,
+        index = 1,
+        didKey = "did:key:z6MkuUninitialized",
+        label = "Public Persona"
+    ),
+    val availablePersonas: List<Persona> = emptyList(),
+    val pendingChallenge: AuthChallenge? = null,
+    val pendingInvite: AirlockInvite? = null,
+    val pendingPairingUri: String? = null,
+    val relayStatus: RelayStatus = RelayStatus.Offline("Unchecked"),
+    val statusMessage: String? = null,
+    val error: EnclaveError? = null,
+    val unlockMode: EnclaveUnlockMode = EnclaveUnlockMode.BIOMETRIC_ONLY,
+    val isSimpleMode: Boolean = false,
+    val relayEndpoints: List<String> = listOf("wss://relay.iyou.me"),
+    val activeRelayUrl: String = "wss://relay.iyou.me"
+) {
+    val isUnlocked: Boolean
+        get() = status is EnclaveStatus.Unlocked
+}

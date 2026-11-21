@@ -1,0 +1,121 @@
+package me.iyou.mobile.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import me.iyou.mobile.core.domain.models.AuthChallenge
+import me.iyou.mobile.core.domain.models.Persona
+import me.iyou.mobile.ui.theme.*
+
+@Composable
+fun ChallengeApprovalDialog(
+    challenge: AuthChallenge,
+    activePersona: Persona,
+    availablePersonas: List<Persona>,
+    onApprove: (Persona) -> Unit,
+    onReject: () -> Unit
+) {
+    var selectedPersona by remember { mutableStateOf(activePersona) }
+
+    Dialog(onDismissRequest = onReject) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+            shape = RoundedCornerShape(20.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text(
+                    text = "Out-of-Band Auth Request",
+                    color = TextSlate100,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // IdP Origin Pill
+                Surface(
+                    color = PrimaryBlue.copy(alpha = 0.15f),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = challenge.idpOrigin.toString(),
+                        color = PrimaryBlue,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = "Challenge ID: ${challenge.challengeId}",
+                    color = TextSlate400,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+
+                Text(
+                    text = "Expires in: ${challenge.remainingTtl().toInt()}s",
+                    color = WarningYellow,
+                    fontSize = 11.sp
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "SIGNING WITH PERSONA",
+                    color = TextSlate400,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                PersonaRowItem(
+                    persona = selectedPersona,
+                    isActive = true,
+                    onSelect = {}
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onReject,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSlate400),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Reject")
+                    }
+
+                    Button(
+                        onClick = { onApprove(selectedPersona) },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Approve")
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,97 @@
+namespace did_rust_uniffi {
+    bytes generate_root_seed();
+
+    [Throws=DidFfiError]
+    DerivedPersonaFfi derive_persona(bytes root_seed, u32 derivation_index);
+
+    [Throws=DidFfiError]
+    string sign_oob_challenge_vp(bytes root_seed, u32 derivation_index, string challenge_uuid, string idp_origin);
+
+    [Throws=DidFfiError]
+    boolean verify_presentation(string vp_json);
+
+    [Throws=DidFfiError]
+    AirlockInviteFfi parse_airlock_invite(string invite_token);
+
+    [Throws=DidFfiError]
+    bytes decrypt_pairing_payload(string payload_uri, string passphrase_or_pin);
+
+    [Throws=DidFfiError]
+    string encrypt_pairing_payload(bytes seed, string passphrase_or_pin);
+
+    [Throws=DidFfiError]
+    MobilePairingSessionFfi begin_mobile_pairing(
+        string frame_id,
+        string device_did,
+        string device_name,
+        string verification_code
+    );
+
+    [Throws=DidFfiError]
+    string build_pairing_relay_event(
+        string frame_id,
+        string mobile_x25519_pub_hex,
+        string device_did,
+        string device_name,
+        string verification_code
+    );
+
+    [Throws=DidFfiError]
+    SealedEnvelopeFfi extract_sealed_envelope_from_relay_event(string event_json);
+
+    [Throws=DidFfiError]
+    bytes complete_mobile_pairing(
+        string session_id,
+        string desktop_x25519_pub_hex,
+        string desktop_nonce_hex,
+        string device_did,
+        string sealed_payload
+    );
+
+    [Throws=DidFfiError]
+    string wrap_seed_with_passphrase(bytes seed, string passphrase);
+
+    [Throws=DidFfiError]
+    bytes unwrap_seed_with_passphrase(string wrapped_json, string passphrase);
+};
+
+dictionary MobilePairingSessionFfi {
+    string session_id;
+    string mobile_x25519_pub_hex;
+    string ack_uri;
+};
+
+dictionary SealedEnvelopeFfi {
+    string frame_id;
+    string device_did;
+    string iv_b64;
+    string ciphertext_b64;
+};
+
+dictionary DerivedPersonaFfi {
+    string did_key;
+    string public_key_hex;
+    u32 derivation_index;
+    u32 level;
+};
+
+dictionary AirlockInviteFfi {
+    string raw_token;
+    string sponsor_did;
+    i64 issued_at_epoch;
+    i64 expires_at_epoch;
+    string scope;
+};
+
+[Error]
+enum DidFfiError {
+    "InvalidSeedLength",
+    "RootAnchorRestricted",
+    "DerivationFailed",
+    "SigningFailed",
+    "VerificationFailed",
+    "InvalidPayload",
+    "InvalidInviteToken",
+    "DecryptionFailed",
+    "InternalError",
+};

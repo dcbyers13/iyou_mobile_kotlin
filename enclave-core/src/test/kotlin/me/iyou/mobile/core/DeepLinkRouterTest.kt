@@ -1,0 +1,103 @@
+package me.iyou.mobile.core
+
+import me.iyou.mobile.core.domain.models.AuthChallenge
+import me.iyou.mobile.core.domain.models.EnclaveError
+import me.iyou.mobile.core.router.DeepLinkRouter
+import me.iyou.mobile.core.router.ParsedRoute
+import org.junit.jupiter.api.Test
+import java.net.URI
+import java.util.Base64
+import java.util.UUID
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class DeepLinkRouterTest {
+    private val router = DeepLinkRouter()
+
+    @Test
+    fun testValidChallenge() {
+        val challengeId = UUID.randomUUID()
+        val nextTarget = "https://iyou.me/dashboard"
+        val base64Next = Base64.getEncoder().encodeToString(nextTarget.toByteArray())
+        val uriString = "iyouauth://sign?ch=$challengeId&url=https://idp.iyou.me&next=$base64Next"
+
+        val route = router.parse(uriString)
+        assertTrue(route is ParsedRoute.AuthChallengeRoute)
+
+        val challenge = route.challenge
+        assertEquals(challengeId, challenge.challengeId)
+        assertEquals(URI.create("https://idp.iyou.me"), challenge.idpOrigin)
+        assertEquals(URI.create(nextTarget), challenge.nextUrl)
+        assertFalse(challenge.isExpired())
+        assertTrue(challenge.remainingTtl() <= 300.0)
+    }
+
+    @Test
+    fun testMissingChallengeUuid() {
+        val uriString = "iyouauth://sign?ch=not-a-uuid&url=https://idp.iyou.me"
+        assertFailsWith<EnclaveError.InvalidChallengeUri> {
+            router.parse(uriString)
+        }
+    }
+
+    @Test
+    fun testRejectInsecureHttpOrigin() {
+        val challengeId = UUID.randomUUID()
+        val uriString = "iyouauth://sign?ch=$challengeId&url=http://malicious.com"
+        assertFailsWith<EnclaveError.InvalidOrigin> {
+            router.parse(uriString)
+        }
+    }
+
+    @Test
+    fun testAllowLocalhostDebugHttpOrigin() {
+        val challengeId = UUID.randomUUID()
+        val uriString = "iyouauth://sign?ch=$challengeId&url=http://127.0.0.1:8000"
+        val route = router.parse(uriString)
+        assertTrue(route is ParsedRoute.AuthChallengeRoute)
+    }
+
+    @Test
+    fun testParseAirlockUniversalLink() {
+        val inviteToken = "inv_eyJhbGciOiJFZERTQTE5In0"
+        val urlString = "https://iyou.me/airlock/?invite=$inviteToken"
+
+        val route = router.parse(urlString)
+        assertTrue(route is ParsedRoute.AirlockInviteRoute)
+        assertEquals(inviteToken, route.invite.rawToken)
+        assertTrue(route.invite.isValid())
+    }
+
+    @Test
+    fun testChallengeTtlExpiry() {
+        val oldEpochMs = System.currentTimeMillis() - 305_000L
+        val challenge = AuthChallenge(
+            challengeId = UUID.randomUUID(),
+            idpOrigin = URI.create("https://idp.iyou.me"),
+            createdAtEpochMs = oldEpochMs,
+            ttlSeconds = 300.0
+        )
+
+        assertTrue(challenge.isExpired())
+        assertEquals(0.0, challenge.remainingTtl())
+    }
+
+    @Test
+    fun testParsePairingFrames() {
+        val frame1Uri = "iyouhome://pair?frame_id=abc-123&x25519=deadbeef01020304deadbeef01020304deadbeef01020304deadbeef01020304&nonce=0102030405060708090a0b0c&relay=wss%3A%2F%2Frelay.iyou.me&ver=1"
+        val route1 = router.parse(frame1Uri)
+        assertTrue(route1 is ParsedRoute.PairingFrame1Route)
+        assertEquals("abc-123", route1.frame.frameId)
+        assertEquals("0102030405060708090a0b0c", route1.frame.nonceHex)
+
+        val frame3Uri = "iyouhome://pair-sealed?frame_id=abc-123&did=did%3Akey%3Az6MkTest&iv=aXZiNjQ%3D&ct=Y2lwaGVydGV4dGI2NA%3D%3D&ver=1"
+        val route3 = router.parse(frame3Uri)
+        assertTrue(route3 is ParsedRoute.PairingFrame3Route)
+        assertEquals("abc-123", route3.sealed.frameId)
+        assertEquals("did:key:z6MkTest", route3.sealed.deviceDid)
+        assertEquals("aXZiNjQ=", route3.sealed.ivB64)
+        assertEquals("Y2lwaGVydGV4dGI2NA==", route3.sealed.ciphertextB64)
+    }
+}
