@@ -6,11 +6,13 @@ import me.iyou.mobile.core.crypto.InMemorySeedStore
 import me.iyou.mobile.core.crypto.PairedVaultManifest
 import me.iyou.mobile.core.crypto.PairingManifestPersona
 import me.iyou.mobile.core.crypto.SecureSeedBuffer
+import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.PeerTrustLevel
 import me.iyou.mobile.core.domain.models.SyncItemKind
 import me.iyou.mobile.core.domain.state.EnclaveIntent
 import me.iyou.mobile.core.domain.state.EnclaveStatus
 import me.iyou.mobile.core.domain.state.EnclaveStore
+import me.iyou.mobile.core.router.DependentProvisioningBundle
 import me.iyou.mobile.core.router.InboundContactProposal
 import me.iyou.mobile.core.storage.FileContactStore
 import me.iyou.mobile.core.storage.FileHomeSyncOutboxStore
@@ -206,5 +208,83 @@ class MultiPersonaAndBackupTest {
         assertTrue(imported.rootSeed.contentEquals(rootSeed.copyBytes()))
         assertEquals(1, imported.personas.size)
         assertEquals(1, imported.contactsJson.size)
+    }
+
+    @Test
+    fun testDependentLeafProvisioningImportAndRestrictions() = runBlocking {
+        val seedStore = InMemorySeedStore()
+        val cryptoBridge = DeterministicMockDidRustBridge()
+        val tempPersonaFile = File.createTempFile("test_dep_personas", ".json")
+        tempPersonaFile.deleteOnExit()
+        val personaCache = FilePersonaCacheStore(tempPersonaFile)
+
+        val store = EnclaveStore(
+            seedStore = seedStore,
+            cryptoBridge = cryptoBridge,
+            personaCacheStore = personaCache
+        )
+
+        val bundle = DependentProvisioningBundle(
+            leafDid = "did:key:z6MkuDependentLeafKey99",
+            nostrPubkeyHex = "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            guardianDid = "did:key:z6MkuParentGuardianAnchor",
+            label = "Kid Tablet Leaf",
+            derivationIndex = 42L
+        )
+
+        store.dispatch(EnclaveIntent.ImportDependentLeaf(bundle))
+
+        val state = store.getState()
+        assertTrue(state.isUnlocked)
+        assertTrue(state.isDependentLeaf)
+        assertTrue(state.hasBackedUpVault)
+        assertTrue(state.isUnbackedBannerDismissed)
+
+        // Only 1 persona present, index 42, not root anchor
+        assertEquals(1, state.availablePersonas.size)
+        val leafPersona = state.availablePersonas.first()
+        assertEquals("did:key:z6MkuDependentLeafKey99", leafPersona.didKey)
+        assertEquals(42L, leafPersona.index)
+        assertEquals("Kid Tablet Leaf", leafPersona.label)
+        assertFalse(leafPersona.isRootAnchor)
+        assertEquals(leafPersona, state.activePersona)
+
+        // Verify dependent leaf cannot derive new contextual personas (domain invariant)
+        store.dispatch(EnclaveIntent.CreateContextualPersona("Rogue Persona"))
+        val restrictedState = store.getState()
+        assertEquals(1, restrictedState.availablePersonas.size)
+        assertNotNull(restrictedState.error)
+        assertTrue(restrictedState.error is EnclaveError.CryptoBridgeFailed)
+        assertTrue(
+            (restrictedState.error as EnclaveError.CryptoBridgeFailed).message.contains("restricted to their delegated persona")
+        )
+    }
+
+    @Test
+    fun testUnbackedVaultBannerLifecycle() = runBlocking {
+        val seedStore = InMemorySeedStore()
+        val cryptoBridge = DeterministicMockDidRustBridge()
+        val store = EnclaveStore(
+            seedStore = seedStore,
+            cryptoBridge = cryptoBridge
+        )
+
+        // Locally created vault is unbacked initially
+        store.dispatch(EnclaveIntent.CreateNewEnclave)
+        var state = store.getState()
+        assertFalse(state.hasBackedUpVault)
+        assertFalse(state.isUnbackedBannerDismissed)
+
+        // Dismiss banner
+        store.dispatch(EnclaveIntent.DismissUnbackedBanner)
+        state = store.getState()
+        assertFalse(state.hasBackedUpVault)
+        assertTrue(state.isUnbackedBannerDismissed)
+
+        // Mark vault backed up
+        store.dispatch(EnclaveIntent.MarkVaultBackedUp)
+        state = store.getState()
+        assertTrue(state.hasBackedUpVault)
+        assertTrue(state.isUnbackedBannerDismissed)
     }
 }

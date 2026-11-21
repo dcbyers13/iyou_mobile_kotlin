@@ -1,5 +1,7 @@
 package me.iyou.mobile.core.router
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import me.iyou.mobile.core.domain.models.AirlockInvite
 import me.iyou.mobile.core.domain.models.AuthChallenge
 import me.iyou.mobile.core.domain.models.EnclaveError
@@ -34,6 +36,21 @@ data class InboundContactProposal(
     val rawUri: String
 )
 
+@Serializable
+data class DependentProvisioningBundle(
+    val bundleVersion: String = "1.0",
+    val dependentId: String = "",
+    val petname: String = "Dependent Leaf",
+    val did: String,
+    val ed25519PrivateKeyB58: String? = null,
+    val nostrPrivateKeyHex: String? = null,
+    val nostrPubkeyHex: String? = null,
+    val guardianDid: String? = null,
+    val custodyStage: Int = 1,
+    val allowedRelays: List<String> = listOf("wss://relay.iyou.me"),
+    val rawUri: String = ""
+)
+
 sealed class ParsedRoute {
     data class AuthChallengeRoute(val challenge: AuthChallenge) : ParsedRoute()
     data class AirlockInviteRoute(val invite: AirlockInvite) : ParsedRoute()
@@ -42,10 +59,15 @@ sealed class ParsedRoute {
     data class PairingFrame3Route(val sealed: SealedPairingPayload) : ParsedRoute()
     data class ContactAddRoute(val proposal: InboundContactProposal) : ParsedRoute()
     data class DisclosureCardRoute(val cardJson: String) : ParsedRoute()
+    data class DependentLeafRoute(val bundle: DependentProvisioningBundle) : ParsedRoute()
     data class UnrecognizedRoute(val uriString: String) : ParsedRoute()
 }
 
 class DeepLinkRouter {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
 
     fun parse(uriString: String): ParsedRoute {
         val uri = try {
@@ -73,8 +95,47 @@ class DeepLinkRouter {
             return ParsedRoute.AirlockInviteRoute(invite)
         }
 
-        // 2. Desktop Pairing Scheme: iyouhome://pair or iyouhome://pair-sealed
+        // 2. Desktop Pairing Scheme: iyouhome://pair, iyouhome://pair-sealed, or iyouhome://dependent
         if (scheme == "iyouhome") {
+            // Dependent Leaf Provisioning: iyouhome://dependent?bundle=...
+            val isDependent = host == "dependent" || uri.path == "/dependent" || uri.path == "dependent"
+            if (isDependent) {
+                val bundleParam = queryParams["bundle"] ?: queryParams["data"] ?: queryParams["payload"]
+                val bundle = if (!bundleParam.isNullOrEmpty()) {
+                    try {
+                        json.decodeFromString<DependentProvisioningBundle>(bundleParam).copy(rawUri = uriString)
+                    } catch (_: Exception) {
+                        try {
+                            val decoded = String(Base64.getDecoder().decode(bundleParam), StandardCharsets.UTF_8)
+                            json.decodeFromString<DependentProvisioningBundle>(decoded).copy(rawUri = uriString)
+                        } catch (_: Exception) {
+                            val did = queryParams["did"] ?: "did:key:pendingDependent"
+                            val petname = queryParams["name"] ?: queryParams["petname"] ?: "Dependent Leaf"
+                            val guardian = queryParams["guardian"] ?: queryParams["guardian_did"]
+                            DependentProvisioningBundle(
+                                dependentId = queryParams["dependent_id"].orEmpty(),
+                                petname = petname,
+                                did = did,
+                                guardianDid = guardian,
+                                rawUri = uriString
+                            )
+                        }
+                    }
+                } else {
+                    val did = queryParams["did"] ?: throw EnclaveError.InvalidChallengeUri("Missing 'did' or 'bundle' in dependent link")
+                    val petname = queryParams["name"] ?: queryParams["petname"] ?: "Dependent Leaf"
+                    val guardian = queryParams["guardian"] ?: queryParams["guardian_did"]
+                    DependentProvisioningBundle(
+                        dependentId = queryParams["dependent_id"].orEmpty(),
+                        petname = petname,
+                        did = did,
+                        guardianDid = guardian,
+                        rawUri = uriString
+                    )
+                }
+                return ParsedRoute.DependentLeafRoute(bundle)
+            }
+
             val isSealed = host == "pair-sealed" || uri.path == "/pair-sealed" || uri.path == "pair-sealed"
             if (isSealed) {
                 val frameId = queryParams["frame_id"].orEmpty()

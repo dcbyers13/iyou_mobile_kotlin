@@ -30,6 +30,7 @@ import me.iyou.mobile.core.network.DefaultRelayProber
 import me.iyou.mobile.core.network.IdpVerifyClient
 import me.iyou.mobile.core.network.RelayProber
 import me.iyou.mobile.core.router.DeepLinkRouter
+import me.iyou.mobile.core.router.DependentProvisioningBundle
 import me.iyou.mobile.core.router.ParsedRoute
 import me.iyou.mobile.core.storage.ContactStore
 import me.iyou.mobile.core.storage.EnclavePreferencesStore
@@ -98,6 +99,11 @@ class EnclaveStore(
                 try {
                     val rawSeed = cryptoBridge.generateRootSeed()
                     importSeedInternal(rawSeed)
+                    _state.value = _state.value.copy(
+                        hasBackedUpVault = false,
+                        isDependentLeaf = false,
+                        isUnbackedBannerDismissed = false
+                    )
                 } catch (e: EnclaveError) {
                     _state.value = _state.value.copy(error = e)
                 } catch (e: Exception) {
@@ -107,6 +113,10 @@ class EnclaveStore(
             is EnclaveIntent.ImportSeedBytes -> {
                 try {
                     importSeedInternal(intent.bytes)
+                    _state.value = _state.value.copy(
+                        hasBackedUpVault = true,
+                        isDependentLeaf = false
+                    )
                 } catch (e: EnclaveError) {
                     _state.value = _state.value.copy(error = e)
                 } catch (e: Exception) {
@@ -116,11 +126,30 @@ class EnclaveStore(
             is EnclaveIntent.ImportManifest -> {
                 try {
                     importManifestInternal(intent.manifest)
+                    _state.value = _state.value.copy(
+                        hasBackedUpVault = true,
+                        isDependentLeaf = false
+                    )
                 } catch (e: EnclaveError) {
                     _state.value = _state.value.copy(error = e)
                 } catch (e: Exception) {
                     _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Import manifest failed"))
                 }
+            }
+            is EnclaveIntent.ImportDependentLeaf -> {
+                try {
+                    importDependentLeafInternal(intent.bundle)
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Import dependent leaf failed"))
+                }
+            }
+            is EnclaveIntent.DismissUnbackedBanner -> {
+                _state.value = _state.value.copy(isUnbackedBannerDismissed = true)
+            }
+            is EnclaveIntent.MarkVaultBackedUp -> {
+                _state.value = _state.value.copy(hasBackedUpVault = true)
             }
             is EnclaveIntent.PairDesktop -> {
                 try {
@@ -128,6 +157,8 @@ class EnclaveStore(
                     importSeedInternal(seedBytes)
                     _state.value = _state.value.copy(
                         pendingPairingUri = null,
+                        hasBackedUpVault = true,
+                        isDependentLeaf = false,
                         statusMessage = "Desktop Enclave Paired Successfully",
                         error = null
                     )
@@ -211,6 +242,9 @@ class EnclaveStore(
             }
             is EnclaveIntent.CreateContextualPersona -> {
                 try {
+                    if (_state.value.isDependentLeaf) {
+                        throw EnclaveError.CryptoBridgeFailed("Dependent leaf cannot derive root subkeys.")
+                    }
                     val seed = sessionManager.getUnlockedSeed()
                     val maxIndex = _state.value.availablePersonas.map { it.index }.maxOrNull() ?: 1L
                     val nextIndex = maxOf(maxIndex + 1L, 2L)
@@ -418,6 +452,9 @@ class EnclaveStore(
                                 error = null
                             )
                         }
+                        is ParsedRoute.DependentLeafRoute -> {
+                            importDependentLeafInternal(route.bundle)
+                        }
                         is ParsedRoute.UnrecognizedRoute -> {
                             _state.value = _state.value.copy(
                                 error = EnclaveError.InvalidChallengeUri("Unrecognized route: ${route.uriString}")
@@ -495,7 +532,7 @@ class EnclaveStore(
         val simple = preferencesStore.isSimpleMode()
         val mode = seedStore.getUnlockMode()
 
-        if (!hasSeed) {
+        if (!hasSeed && !_state.value.isDependentLeaf) {
             _state.value = _state.value.copy(
                 status = EnclaveStatus.Uninitialized,
                 unlockMode = mode,
@@ -526,6 +563,15 @@ class EnclaveStore(
 
     private suspend fun unlockEnclaveInternal() {
         try {
+            if (_state.value.isDependentLeaf) {
+                val expiresAt = System.currentTimeMillis() + _state.value.graceWindow.seconds * 1000L
+                _state.value = _state.value.copy(
+                    status = EnclaveStatus.Unlocked(expiresAtEpochMs = expiresAt),
+                    statusMessage = "Enclave Unlocked",
+                    error = null
+                )
+                return
+            }
             sessionManager.unlock(seedStore, authenticator)
             val seed = sessionManager.getUnlockedSeed()
             loadPersonasInternal(seed)
@@ -594,6 +640,29 @@ class EnclaveStore(
         _state.value = _state.value.copy(
             status = EnclaveStatus.Unlocked(expiresAtEpochMs = expiresAt),
             statusMessage = "Paired Vault Manifest V2 Hydrated",
+            error = null
+        )
+    }
+
+    private suspend fun importDependentLeafInternal(bundle: DependentProvisioningBundle) {
+        val leafPersona = Persona(
+            level = 1,
+            index = 1,
+            didKey = bundle.did,
+            label = bundle.petname
+        )
+
+        personaCacheStore.saveCachedPersonas(listOf(leafPersona))
+
+        val expiresAt = System.currentTimeMillis() + _state.value.graceWindow.seconds * 1000L
+        _state.value = _state.value.copy(
+            isDependentLeaf = true,
+            hasBackedUpVault = true,
+            isUnbackedBannerDismissed = true,
+            availablePersonas = listOf(leafPersona),
+            activePersona = leafPersona,
+            status = EnclaveStatus.Unlocked(expiresAtEpochMs = expiresAt),
+            statusMessage = "Dependent Leaf Provisioned: ${bundle.petname}",
             error = null
         )
     }

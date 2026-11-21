@@ -5,6 +5,7 @@ import me.iyou.mobile.core.domain.models.AuthChallenge
 import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
 import me.iyou.mobile.core.domain.models.Persona
+import me.iyou.mobile.core.router.DependentProvisioningBundle
 import me.iyou.mobile.core.router.InboundContactProposal
 
 /**
@@ -31,7 +32,11 @@ data class EnclaveViewState(
     val relayEndpoints: List<String> = listOf("wss://relay.iyou.me"),
     val activeRelayUrl: String = "wss://relay.iyou.me",
     val pendingContactProposal: InboundContactProposal? = null,
-    val pendingDisclosureCard: String? = null
+    val pendingDisclosureCard: String? = null,
+    val hasBackedUpVault: Boolean = false,
+    val isDependentLeaf: Boolean = false,
+    val isUnbackedBannerDismissed: Boolean = false,
+    val pendingDependentBundle: DependentProvisioningBundle? = null
 ) {
     val isUnlocked: Boolean
         get() = status is EnclaveStatus.Unlocked

@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,6 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -36,13 +40,63 @@ import me.iyou.mobile.ui.theme.*
 import java.nio.ByteBuffer
 
 @Composable
+fun QrScannerDialog(
+    onDismiss: () -> Unit,
+    onBarcodeScanned: (String) -> Unit
+) {
+    QRScannerDialog(onDismiss = onDismiss, onBarcodeScanned = onBarcodeScanned)
+}
+
+@Composable
 fun QRScannerDialog(
     onDismiss: () -> Unit,
     onBarcodeScanned: (String) -> Unit
 ) {
     var manualInput by remember { mutableStateOf("") }
-    val context = LocalContext.ContextKt ?: LocalContext.current
+    var useFrontCamera by remember { mutableStateOf(false) }
+    var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    LaunchedEffect(useFrontCamera, cameraProviderRef, previewViewRef) {
+        val provider = cameraProviderRef ?: return@LaunchedEffect
+        val previewView = previewViewRef ?: return@LaunchedEffect
+
+        try {
+            provider.unbindAll()
+            val selector = if (useFrontCamera) {
+                CameraSelector.DEFAULT_FRONT_CAMERA
+            } else {
+                CameraSelector.DEFAULT_BACK_CAMERA
+            }
+
+            val preview = Preview.Builder().build().also {
+                it.setSurfaceProvider(previewView.surfaceProvider)
+            }
+
+            val imageAnalysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+
+            imageAnalysis.setAnalyzer(ContextCompat.getMainExecutor(context)) { imageProxy ->
+                val scannedText = scanBarcodeFromProxy(imageProxy)
+                if (scannedText != null) {
+                    onBarcodeScanned(scannedText)
+                }
+                imageProxy.close()
+            }
+
+            provider.bindToLifecycle(
+                lifecycleOwner,
+                selector,
+                preview,
+                imageAnalysis
+            )
+        } catch (_: Exception) {
+            // Camera hardware fallback
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -52,6 +106,12 @@ fun QRScannerDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(CanvasDark)
+                .onKeyEvent { event ->
+                    if (event.key == Key.Escape) {
+                        onDismiss()
+                        true
+                    } else false
+                }
         ) {
             // CameraX View with fallback
             AndroidView(
@@ -62,34 +122,12 @@ fun QRScannerDialog(
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                     }
+                    previewViewRef = previewView
 
                     val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                     cameraProviderFuture.addListener({
                         try {
-                            val cameraProvider = cameraProviderFuture.get()
-                            val preview = Preview.Builder().build().also {
-                                it.setSurfaceProvider(previewView.surfaceProvider)
-                            }
-
-                            val imageAnalysis = ImageAnalysis.Builder()
-                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                .build()
-
-                            imageAnalysis.setAnalyzer(ContextCompat.getMainExecutor(ctx)) { imageProxy ->
-                                val scannedText = scanBarcodeFromProxy(imageProxy)
-                                if (scannedText != null) {
-                                    onBarcodeScanned(scannedText)
-                                }
-                                imageProxy.close()
-                            }
-
-                            cameraProvider.unbindAll()
-                            cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                CameraSelector.DEFAULT_BACK_CAMERA,
-                                preview,
-                                imageAnalysis
-                            )
+                            cameraProviderRef = cameraProviderFuture.get()
                         } catch (_: Exception) {
                             // Camera unavailable or simulator harness fallback
                         }
@@ -123,13 +161,30 @@ fun QRScannerDialog(
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(SurfaceDark)
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSlate100)
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Front / Rear Camera Toggle
+                    IconButton(
+                        onClick = { useFrontCamera = !useFrontCamera },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(SurfaceDark)
+                    ) {
+                        Icon(
+                            Icons.Default.Cameraswitch,
+                            contentDescription = "Switch Camera (Front / Rear)",
+                            tint = TextSlate100
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(SurfaceDark)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Close Scanner", tint = TextSlate100)
+                    }
                 }
             }
 
@@ -152,7 +207,14 @@ fun QRScannerDialog(
                     OutlinedTextField(
                         value = manualInput,
                         onValueChange = { manualInput = it },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onKeyEvent { event ->
+                                if (event.key == Key.Enter && manualInput.isNotBlank()) {
+                                    onBarcodeScanned(manualInput.trim())
+                                    true
+                                } else false
+                            },
                         placeholder = { Text("iyouauth://sign?... or iyouhome://pair?...", fontSize = 12.sp) },
                         singleLine = true
                     )

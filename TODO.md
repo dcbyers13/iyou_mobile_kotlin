@@ -90,3 +90,25 @@
   - [x] Inbound contact scan handling with one-tap confirmation banner and automatic home sync queueing.
 - [x] **Parity Tests (`enclave-core/src/test/`):**
   - [x] `MultiPersonaAndBackupTest`, updated `DeepLinkRouterTest`, and `ContactStoreTest`.
+
+---
+
+## Milestone 6: Tablet Split-Cockpit, Camera Toggle, Universal Accessibility & Dependent Leaf Import (COMPLETE)
+- [x] **Responsive Tablet Split-Cockpit (`VaultDashboardScreen.kt`):**
+  - [x] Adaptive layout via `BoxWithConstraints` (`maxWidth >= 600.dp`).
+  - [x] Compact screens retain single-column mobile flow and bottom navigation tabs.
+  - [x] Expanded tablet/foldable screens render two-column split-cockpit:
+    - [x] Left Pane (~380.dp): Enclave status header, active signer card, dynamic persona selector, biometric grace window pills, and Scan QR / My QR action bar.
+    - [x] Right Detail Pane: Defaults to ready-to-scan My Contact QR card + key inspector; swaps inline between Contacts, Share Identity Card, Desktop Pairing, Enclave Settings, and Vault Backup.
+  - [x] Hardware keyboard shortcuts: `Enter` to confirm PIN/code inputs, `Escape` to dismiss dialogs.
+- [x] **Front / Rear Camera Toggle in QR Scanner (`QRScannerScreen.kt`):**
+  - [x] CameraX preview controller toggles between `CameraSelector.DEFAULT_BACK_CAMERA` and `DEFAULT_FRONT_CAMERA`.
+  - [x] Accessible camera-flip icon button in header with semantic content descriptions.
+- [x] **Universal Accessibility & Font Scaling:**
+  - [x] Grace window pills, persona selector cards, and action buttons support dynamic wrapping at `2.0f` Android font scale without truncation.
+  - [x] TalkBack semantic descriptions on all interactive buttons, camera preview, and status badges.
+  - [x] Dismissible **Unbacked Vault Banner** alerting users to back up or pair newly generated vaults, opening `VaultBackupDialog`.
+- [x] **Dependent Leaf Provisioning Import (`DeepLinkRouter.kt` & `EnclaveStore.kt`):**
+  - [x] Parse `iyouhome://dependent?bundle=...` (JSON and query-parameter encoding) in `DeepLinkRouter`.
+  - [x] Handle `EnclaveIntent.ImportDependentLeaf` in `EnclaveStore`: provision single delegated leaf persona, mark `isDependentLeaf = true`, bypass unbacked warning, and enforce zero root seed derivation guard (`CreateContextualPersona` restricted).
+  - [x] Unit test coverage in `DeepLinkRouterTest` and `MultiPersonaAndBackupTest`.

@@ -130,4 +130,25 @@ class DeepLinkRouterTest {
         assertTrue(route is ParsedRoute.DisclosureCardRoute)
         assertEquals(cardJson, route.cardJson)
     }
+
+    @Test
+    fun testParseDependentLeafDeepLinkJson() {
+        val uri = "iyouhome://dependent?bundle=%7B%22bundle_version%22%3A%221.0%22%2C%22dependent_id%22%3A%22dep_alice%22%2C%22petname%22%3A%22Alice%22%2C%22did%22%3A%22did%3Akey%3Az6MkuAliceLeaf%22%2C%22guardian_did%22%3A%22did%3Akey%3Az6MkuParent%22%7D"
+        val route = router.parse(uri)
+        assertTrue(route is ParsedRoute.DependentLeafRoute)
+        assertEquals("did:key:z6MkuAliceLeaf", route.bundle.did)
+        assertEquals("Alice", route.bundle.petname)
+        assertEquals("dep_alice", route.bundle.dependentId)
+        assertEquals("did:key:z6MkuParent", route.bundle.guardianDid)
+    }
+
+    @Test
+    fun testParseDependentLeafDeepLinkQueryParams() {
+        val uri = "iyouhome://dependent?did=did%3Akey%3Az6MkuBobLeaf&name=Bob&guardian=did%3Akey%3Az6MkuParent"
+        val route = router.parse(uri)
+        assertTrue(route is ParsedRoute.DependentLeafRoute)
+        assertEquals("did:key:z6MkuBobLeaf", route.bundle.did)
+        assertEquals("Bob", route.bundle.petname)
+        assertEquals("did:key:z6MkuParent", route.bundle.guardianDid)
+    }
 }

@@ -5,6 +5,7 @@ import me.iyou.mobile.core.domain.models.AirlockInvite
 import me.iyou.mobile.core.domain.models.AuthChallenge
 import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
 import me.iyou.mobile.core.domain.models.Persona
+import me.iyou.mobile.core.router.DependentProvisioningBundle
 import me.iyou.mobile.core.router.InboundContactProposal
 
 /**
@@ -16,6 +17,7 @@ sealed class EnclaveIntent {
     object CreateNewEnclave : EnclaveIntent()
     data class ImportSeedBytes(val bytes: ByteArray) : EnclaveIntent()
     data class ImportManifest(val manifest: PairedVaultManifest) : EnclaveIntent()
+    data class ImportDependentLeaf(val bundle: DependentProvisioningBundle) : EnclaveIntent()
     data class PairDesktop(val payloadUri: String, val pin: String) : EnclaveIntent()
     object DismissPairing : EnclaveIntent()
     object UnlockEnclave : EnclaveIntent()
@@ -32,6 +34,8 @@ sealed class EnclaveIntent {
     object DismissContactProposal : EnclaveIntent()
     data class ClaimDisclosureCard(val cardJson: String) : EnclaveIntent()
     object DismissDisclosureCard : EnclaveIntent()
+    object DismissUnbackedBanner : EnclaveIntent()
+    object MarkVaultBackedUp : EnclaveIntent()
     data class SetSimpleMode(val enabled: Boolean) : EnclaveIntent()
     data class AddRelayEndpoint(val endpointUrl: String) : EnclaveIntent()
     data class RemoveRelayEndpoint(val endpointUrl: String) : EnclaveIntent()
