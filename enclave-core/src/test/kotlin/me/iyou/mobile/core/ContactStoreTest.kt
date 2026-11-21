@@ -7,6 +7,7 @@ import me.iyou.mobile.core.storage.FileContactStore
 import org.junit.jupiter.api.Test
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -61,5 +62,31 @@ class ContactStoreTest {
         val addedCount = newStore.importContactsJson(exportedJson)
         assertEquals(1, addedCount)
         assertEquals(1, newStore.listContacts().size)
+    }
+
+    @Test
+    fun testContactRevocation() = runBlocking {
+        val tempFile = File.createTempFile("test_contacts_revoke", ".json")
+        tempFile.deleteOnExit()
+        val store = FileContactStore(tempFile)
+
+        val contact = PeerContact(
+            peerId = "did:key:z6MkuRevokeTarget",
+            displayName = "Charlie",
+            trustLevel = PeerTrustLevel.LEVEL1
+        )
+        store.addContact(contact)
+
+        val before = store.contact("did:key:z6MkuRevokeTarget")
+        assertNotNull(before)
+        assertFalse(before.isRevoked)
+        assertNull(before.revokedAt)
+
+        store.revokeContact("did:key:z6MkuRevokeTarget")
+
+        val after = store.contact("did:key:z6MkuRevokeTarget")
+        assertNotNull(after)
+        assertTrue(after.isRevoked)
+        assertNotNull(after.revokedAt)
     }
 }

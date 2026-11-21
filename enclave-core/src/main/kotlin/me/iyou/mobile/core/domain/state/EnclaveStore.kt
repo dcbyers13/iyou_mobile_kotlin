@@ -5,14 +5,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
 import me.iyou.mobile.core.crypto.DeterministicMockDidRustBridge
 import me.iyou.mobile.core.crypto.DidRustBridge
 import me.iyou.mobile.core.crypto.EnclaveSessionManager
 import me.iyou.mobile.core.crypto.MockBiometricAuthenticator
+import me.iyou.mobile.core.crypto.PairedVaultManifest
 import me.iyou.mobile.core.crypto.SecureSeedBuffer
 import me.iyou.mobile.core.crypto.SeedStore
 import me.iyou.mobile.core.domain.models.EnclaveError
+import me.iyou.mobile.core.domain.models.PeerContact
+import me.iyou.mobile.core.domain.models.PeerTrustLevel
+import me.iyou.mobile.core.domain.models.PendingSyncItem
 import me.iyou.mobile.core.domain.models.Persona
+import me.iyou.mobile.core.domain.models.SyncItemKind
 import me.iyou.mobile.core.domain.usecases.DefaultPairDesktopEnclaveUseCase
 import me.iyou.mobile.core.domain.usecases.DefaultRedeemInviteUseCase
 import me.iyou.mobile.core.domain.usecases.DefaultSignChallengeUseCase
@@ -28,7 +34,9 @@ import me.iyou.mobile.core.router.ParsedRoute
 import me.iyou.mobile.core.storage.ContactStore
 import me.iyou.mobile.core.storage.EnclavePreferencesStore
 import me.iyou.mobile.core.storage.FileContactStore
+import me.iyou.mobile.core.storage.FileHomeSyncOutboxStore
 import me.iyou.mobile.core.storage.FilePersonaCacheStore
+import me.iyou.mobile.core.storage.HomeSyncOutboxStore
 import me.iyou.mobile.core.storage.InMemoryEnclavePreferencesStore
 import me.iyou.mobile.core.storage.PersonaCacheStore
 
@@ -45,6 +53,7 @@ class EnclaveStore(
     val deepLinkRouter: DeepLinkRouter = DeepLinkRouter(),
     val contactStore: ContactStore = FileContactStore(),
     val personaCacheStore: PersonaCacheStore = FilePersonaCacheStore(),
+    val homeSyncOutboxStore: HomeSyncOutboxStore = FileHomeSyncOutboxStore(),
     val relayProber: RelayProber = DefaultRelayProber(),
     val preferencesStore: EnclavePreferencesStore = InMemoryEnclavePreferencesStore(),
     val relayUrl: String = "wss://relay.iyou.me"
@@ -61,6 +70,11 @@ class EnclaveStore(
     val redeemInviteUseCase: RedeemInviteUseCase = DefaultRedeemInviteUseCase(
         cryptoBridge = cryptoBridge
     )
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
 
     private val mutex = Mutex()
     private val _state = MutableStateFlow(
@@ -97,6 +111,15 @@ class EnclaveStore(
                     _state.value = _state.value.copy(error = e)
                 } catch (e: Exception) {
                     _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Unknown error"))
+                }
+            }
+            is EnclaveIntent.ImportManifest -> {
+                try {
+                    importManifestInternal(intent.manifest)
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Import manifest failed"))
                 }
             }
             is EnclaveIntent.PairDesktop -> {
@@ -186,6 +209,110 @@ class EnclaveStore(
                     _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Update label failed"))
                 }
             }
+            is EnclaveIntent.CreateContextualPersona -> {
+                try {
+                    val seed = sessionManager.getUnlockedSeed()
+                    val maxIndex = _state.value.availablePersonas.map { it.index }.maxOrNull() ?: 1L
+                    val nextIndex = maxOf(maxIndex + 1L, 2L)
+                    val derived = cryptoBridge.derivePersona(seed, nextIndex)
+                    val customLabel = intent.label?.trim()
+                    val finalLabel = if (!customLabel.isNullOrEmpty()) customLabel else "Contextual Persona (L$nextIndex)"
+                    val newPersona = Persona(
+                        level = derived.level,
+                        index = derived.index,
+                        didKey = derived.didKey,
+                        label = finalLabel
+                    )
+
+                    val updatedList = _state.value.availablePersonas + newPersona
+                    _state.value = _state.value.copy(
+                        availablePersonas = updatedList,
+                        statusMessage = "Created $finalLabel",
+                        error = null
+                    )
+                    personaCacheStore.saveCachedPersonas(updatedList)
+
+                    // Enqueue sync delta for iyou_home
+                    val syncPayload = """{"derivation_index":${newPersona.index},"label":"${newPersona.label}","did":"${newPersona.didKey}","level":${newPersona.level}}"""
+                    val syncItem = PendingSyncItem(
+                        kind = SyncItemKind.PERSONA_UPDATE,
+                        payloadJson = syncPayload
+                    )
+                    homeSyncOutboxStore.enqueueItem(syncItem)
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Persona derivation failed"))
+                }
+            }
+            is EnclaveIntent.ConfirmAddContact -> {
+                try {
+                    val proposal = intent.proposal
+                    val newContact = PeerContact(
+                        peerId = proposal.did,
+                        displayName = proposal.name,
+                        trustLevel = PeerTrustLevel.LEVEL1,
+                        nostrPubkeyHex = proposal.nostrPubkeyHex
+                    )
+                    contactStore.addContact(newContact)
+
+                    val syncPayload = """{"peer_id":"${newContact.peerId}","display_name":"${newContact.displayName}","trust_level":"Level1","nostr_pubkey_hex":"${proposal.nostrPubkeyHex.orEmpty()}"}"""
+                    val syncItem = PendingSyncItem(
+                        kind = SyncItemKind.CONTACT_UPSERT,
+                        payloadJson = syncPayload
+                    )
+                    homeSyncOutboxStore.enqueueItem(syncItem)
+
+                    _state.value = _state.value.copy(
+                        pendingContactProposal = null,
+                        statusMessage = "Added ${proposal.name} as Level 1 Peer",
+                        error = null
+                    )
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Add contact failed"))
+                }
+            }
+            is EnclaveIntent.DismissContactProposal -> {
+                _state.value = _state.value.copy(pendingContactProposal = null)
+            }
+            is EnclaveIntent.ClaimDisclosureCard -> {
+                try {
+                    val verified = cryptoBridge.verifyDisclosureCard(intent.cardJson)
+                    val trustLevel = if (verified.trustTier == "Level0") PeerTrustLevel.LEVEL0 else PeerTrustLevel.LEVEL0_5
+                    val newContact = PeerContact(
+                        peerId = verified.issuerDid,
+                        displayName = "${verified.trustTier} Peer",
+                        trustLevel = trustLevel,
+                        disclosedAliases = verified.disclosedAliases,
+                        attestationReceipt = intent.cardJson,
+                        badge = verified.trustTier
+                    )
+                    contactStore.addContact(newContact)
+
+                    val aliasesStr = verified.disclosedAliases.joinToString(separator = "\",\"")
+                    val syncPayload = """{"peer_id":"${newContact.peerId}","trust_level":"${verified.trustTier}","disclosed_aliases":["$aliasesStr"]}"""
+                    val syncItem = PendingSyncItem(
+                        kind = SyncItemKind.CONTACT_UPSERT,
+                        payloadJson = syncPayload
+                    )
+                    homeSyncOutboxStore.enqueueItem(syncItem)
+
+                    _state.value = _state.value.copy(
+                        pendingDisclosureCard = null,
+                        statusMessage = "Claimed ${verified.trustTier} Identity Card",
+                        error = null
+                    )
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Claim disclosure card failed"))
+                }
+            }
+            is EnclaveIntent.DismissDisclosureCard -> {
+                _state.value = _state.value.copy(pendingDisclosureCard = null)
+            }
             is EnclaveIntent.SetSimpleMode -> {
                 _state.value = _state.value.copy(isSimpleMode = intent.enabled)
                 preferencesStore.saveSimpleMode(intent.enabled)
@@ -274,6 +401,20 @@ class EnclaveStore(
                             _state.value = _state.value.copy(
                                 pendingPairingUri = route.sealed.rawUri,
                                 statusMessage = "Sealed Pairing Envelope Scanned",
+                                error = null
+                            )
+                        }
+                        is ParsedRoute.ContactAddRoute -> {
+                            _state.value = _state.value.copy(
+                                pendingContactProposal = route.proposal,
+                                statusMessage = "Public Contact QR Scanned",
+                                error = null
+                            )
+                        }
+                        is ParsedRoute.DisclosureCardRoute -> {
+                            _state.value = _state.value.copy(
+                                pendingDisclosureCard = route.cardJson,
+                                statusMessage = "Project Zero Disclosure Card Scanned",
                                 error = null
                             )
                         }
@@ -413,16 +554,85 @@ class EnclaveStore(
         )
     }
 
+    private suspend fun importManifestInternal(manifest: PairedVaultManifest) {
+        val buffer = SecureSeedBuffer(manifest.rootSeed)
+        sessionManager.storeSeed(buffer, seedStore)
+
+        // Hydrate personas from manifest (strictly excluding Level 0)
+        if (manifest.personas.isNotEmpty()) {
+            val personasToCache = mutableListOf<Persona>()
+            for (p in manifest.personas) {
+                if (p.derivationIndex <= 0) continue
+                try {
+                    val derived = cryptoBridge.derivePersona(buffer, p.derivationIndex)
+                    val label = if (p.name.isNotEmpty()) p.name else derived.label
+                    personasToCache.add(
+                        Persona(
+                            level = derived.level,
+                            index = derived.index,
+                            didKey = derived.didKey,
+                            label = label
+                        )
+                    )
+                } catch (_: Exception) {}
+            }
+            if (personasToCache.isNotEmpty()) {
+                personaCacheStore.saveCachedPersonas(personasToCache)
+            }
+        }
+
+        // Hydrate contacts from manifest
+        for (cJson in manifest.contactsJson) {
+            try {
+                val contact = json.decodeFromString<PeerContact>(cJson)
+                contactStore.addContact(contact)
+            } catch (_: Exception) {}
+        }
+
+        loadPersonasInternal(buffer)
+        val expiresAt = System.currentTimeMillis() + _state.value.graceWindow.seconds * 1000L
+        _state.value = _state.value.copy(
+            status = EnclaveStatus.Unlocked(expiresAtEpochMs = expiresAt),
+            statusMessage = "Paired Vault Manifest V2 Hydrated",
+            error = null
+        )
+    }
+
     private suspend fun loadPersonasInternal(seed: SecureSeedBuffer) {
-        val l0 = cryptoBridge.derivePersona(seed, 0)
-        val l1 = cryptoBridge.derivePersona(seed, 1)
-        val l2 = cryptoBridge.derivePersona(seed, 2)
-        val personas = listOf(l0, l1, l2)
+        val cached = try { personaCacheStore.loadCachedPersonas() } catch (_: Exception) { emptyList() }
+
+        // Level 1: Public Persona (default signer)
+        val l1Base = cryptoBridge.derivePersona(seed, 1)
+        val l1Label = cached.firstOrNull { it.didKey == l1Base.didKey || it.index == 1L }?.label ?: l1Base.label
+        val l1 = Persona(level = l1Base.level, index = l1Base.index, didKey = l1Base.didKey, label = l1Label)
+
+        val personas = mutableListOf(l1)
+
+        // Find all cached personas with index >= 2 (strictly excluding Level 0 index 0)
+        val extraCached = cached.filter { it.index >= 2 }
+        if (extraCached.isNotEmpty()) {
+            for (cp in extraCached) {
+                try {
+                    val derived = cryptoBridge.derivePersona(seed, cp.index)
+                    personas.add(Persona(level = derived.level, index = derived.index, didKey = derived.didKey, label = cp.label))
+                } catch (_: Exception) {}
+            }
+        } else {
+            // Default baseline: Level 2 Contextual Persona
+            try {
+                val l2Base = cryptoBridge.derivePersona(seed, 2)
+                personas.add(Persona(level = l2Base.level, index = l2Base.index, didKey = l2Base.didKey, label = l2Base.label))
+            } catch (_: Exception) {}
+        }
+
+        personas.sortBy { it.index }
+
+        val active = personas.firstOrNull { it.didKey == _state.value.activePersona.didKey } ?: l1
 
         personaCacheStore.saveCachedPersonas(personas)
         _state.value = _state.value.copy(
             availablePersonas = personas,
-            activePersona = l1
+            activePersona = active
         )
     }
 }

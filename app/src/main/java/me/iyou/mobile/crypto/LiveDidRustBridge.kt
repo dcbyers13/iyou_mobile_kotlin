@@ -3,8 +3,11 @@ package me.iyou.mobile.crypto
 import kotlinx.serialization.json.Json
 import me.iyou.mobile.core.crypto.DidRustBridge
 import me.iyou.mobile.core.crypto.MobilePairingSession
+import me.iyou.mobile.core.crypto.PairedVaultManifest
+import me.iyou.mobile.core.crypto.PairingManifestPersona
 import me.iyou.mobile.core.crypto.SealedEnvelope
 import me.iyou.mobile.core.crypto.SecureSeedBuffer
+import me.iyou.mobile.core.crypto.VerifiedDisclosureCard
 import me.iyou.mobile.core.domain.models.AirlockInvite
 import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.Persona
@@ -181,17 +184,117 @@ class LiveDidRustBridge : DidRustBridge {
         desktopNonceHex: String,
         deviceDid: String,
         sealedPayload: String
-    ): ByteArray {
+    ): PairedVaultManifest {
         return try {
-            uniffi.did_rust_uniffi.completeMobilePairing(
+            val ffiManifest = uniffi.did_rust_uniffi.completeMobilePairing(
                 sessionId = sessionId,
                 desktopX25519PubHex = desktopX25519PubHex,
                 desktopNonceHex = desktopNonceHex,
                 deviceDid = deviceDid,
                 sealedPayload = sealedPayload
             )
+            PairedVaultManifest(
+                rootSeed = ffiManifest.rootSeed,
+                personas = ffiManifest.personas.map {
+                    PairingManifestPersona(
+                        profileId = it.profileId,
+                        name = it.name,
+                        level = it.level.toLong(),
+                        derivationIndex = it.derivationIndex.toLong(),
+                        active = it.active
+                    )
+                },
+                contactsJson = ffiManifest.contactsJson
+            )
         } catch (e: DidFfiException) {
             throw EnclaveError.PairingDecryptionFailed(e.message ?: "Complete pairing failed")
+        }
+    }
+
+    override fun signDisclosureCard(
+        rootSeed: SecureSeedBuffer,
+        trustTier: String,
+        disclosedIndices: List<Long>,
+        recipientDid: String?
+    ): String {
+        if (!rootSeed.isValid) {
+            throw EnclaveError.SessionLocked
+        }
+        val seedBytes = rootSeed.copyBytes()
+        return try {
+            uniffi.did_rust_uniffi.signDisclosureCard(
+                rootSeed = seedBytes,
+                trustTier = trustTier,
+                disclosedIndices = disclosedIndices.map { it.toUInt() },
+                recipientDid = recipientDid
+            )
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Card signing failed")
+        }
+    }
+
+    override fun verifyDisclosureCard(cardJson: String): VerifiedDisclosureCard {
+        return try {
+            val v = uniffi.did_rust_uniffi.verifyDisclosureCard(cardJson)
+            VerifiedDisclosureCard(
+                issuerDid = v.issuerDid,
+                trustTier = v.trustTier,
+                disclosedAliases = v.disclosedAliases,
+                recipientDid = v.recipientDid,
+                issuedAtEpoch = v.issuedAtEpoch,
+                isValid = v.isValid
+            )
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Card verification failed")
+        }
+    }
+
+    override fun exportVaultBackup(
+        rootSeed: SecureSeedBuffer,
+        personasJson: String,
+        contactsJson: String,
+        passphrase: String
+    ): String {
+        if (!rootSeed.isValid) {
+            throw EnclaveError.SessionLocked
+        }
+        val seedBytes = rootSeed.copyBytes()
+        return try {
+            uniffi.did_rust_uniffi.exportVaultBackup(
+                rootSeed = seedBytes,
+                personasJson = personasJson,
+                contactsJson = contactsJson,
+                passphrase = passphrase
+            )
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Vault backup export failed")
+        }
+    }
+
+    override fun importVaultBackup(
+        backupPayload: String,
+        passphrase: String
+    ): PairedVaultManifest {
+        return try {
+            val ffiManifest = uniffi.did_rust_uniffi.importVaultBackup(
+                backupPayload = backupPayload,
+                passphrase = passphrase
+            )
+            PairedVaultManifest(
+                rootSeed = ffiManifest.rootSeed,
+                personas = ffiManifest.personas.map {
+                    PairingManifestPersona(
+                        profileId = it.profileId,
+                        name = it.name,
+                        level = it.level.toLong(),
+                        derivationIndex = it.derivationIndex.toLong(),
+                        active = it.active
+                    )
+                },
+                contactsJson = ffiManifest.contactsJson
+            )
+        } catch (e: DidFfiException) {
+            throw EnclaveError.PairingDecryptionFailed(e.message ?: "Vault backup import failed")
         }
     }
 

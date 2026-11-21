@@ -1,9 +1,11 @@
 package me.iyou.mobile.core.domain.state
 
+import me.iyou.mobile.core.crypto.PairedVaultManifest
 import me.iyou.mobile.core.domain.models.AirlockInvite
 import me.iyou.mobile.core.domain.models.AuthChallenge
 import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
 import me.iyou.mobile.core.domain.models.Persona
+import me.iyou.mobile.core.router.InboundContactProposal
 
 /**
  * Platform-agnostic Enclave Intent hierarchy (1:1 Swift parity).
@@ -13,6 +15,7 @@ sealed class EnclaveIntent {
     object CheckInitialization : EnclaveIntent()
     object CreateNewEnclave : EnclaveIntent()
     data class ImportSeedBytes(val bytes: ByteArray) : EnclaveIntent()
+    data class ImportManifest(val manifest: PairedVaultManifest) : EnclaveIntent()
     data class PairDesktop(val payloadUri: String, val pin: String) : EnclaveIntent()
     object DismissPairing : EnclaveIntent()
     object UnlockEnclave : EnclaveIntent()
@@ -24,6 +27,11 @@ sealed class EnclaveIntent {
         val newPassphrase: String?
     ) : EnclaveIntent()
     data class UpdatePersonaLabel(val didKey: String, val newLabel: String) : EnclaveIntent()
+    data class CreateContextualPersona(val label: String? = null) : EnclaveIntent()
+    data class ConfirmAddContact(val proposal: InboundContactProposal) : EnclaveIntent()
+    object DismissContactProposal : EnclaveIntent()
+    data class ClaimDisclosureCard(val cardJson: String) : EnclaveIntent()
+    object DismissDisclosureCard : EnclaveIntent()
     data class SetSimpleMode(val enabled: Boolean) : EnclaveIntent()
     data class AddRelayEndpoint(val endpointUrl: String) : EnclaveIntent()
     data class RemoveRelayEndpoint(val endpointUrl: String) : EnclaveIntent()

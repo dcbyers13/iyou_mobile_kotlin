@@ -13,6 +13,7 @@ interface ContactStore {
     suspend fun listContacts(): List<PeerContact>
     suspend fun addContact(contact: PeerContact)
     suspend fun removeContact(peerId: String)
+    suspend fun revokeContact(peerId: String)
     suspend fun mutualContacts(): List<PeerContact>
     suspend fun contact(peerId: String): PeerContact?
     suspend fun importContactsJson(jsonString: String): Int
@@ -72,6 +73,17 @@ class FileContactStore(
         val norm = peerId.trim()
         contacts.removeAll { it.peerId == norm }
         persist()
+    }
+
+    override suspend fun revokeContact(peerId: String) = mutex.withLock {
+        val norm = peerId.trim()
+        val idx = contacts.indexOfFirst { it.peerId == norm }
+        if (idx >= 0) {
+            val existing = contacts[idx]
+            val now = System.currentTimeMillis() / 1000
+            contacts[idx] = existing.copy(revokedAt = now, updatedAt = now)
+            persist()
+        }
     }
 
     override suspend fun importContactsJson(jsonString: String): Int = mutex.withLock {

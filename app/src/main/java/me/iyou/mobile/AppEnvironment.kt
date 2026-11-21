@@ -7,9 +7,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import me.iyou.mobile.core.crypto.DeterministicMockDidRustBridge
 import me.iyou.mobile.core.crypto.DidRustBridge
 import me.iyou.mobile.core.crypto.EnclaveSessionManager
+import me.iyou.mobile.core.crypto.PairedVaultManifest
+import me.iyou.mobile.core.domain.models.PeerContact
 import me.iyou.mobile.core.domain.state.EnclaveIntent
 import me.iyou.mobile.core.domain.state.EnclaveStore
 import me.iyou.mobile.core.domain.state.EnclaveViewState
@@ -17,8 +21,11 @@ import me.iyou.mobile.core.domain.state.GraceWindowDuration
 import me.iyou.mobile.core.network.DefaultIdpVerifyClient
 import me.iyou.mobile.core.network.DefaultRelayProber
 import me.iyou.mobile.core.router.DeepLinkRouter
+import me.iyou.mobile.core.storage.ContactStore
 import me.iyou.mobile.core.storage.FileContactStore
+import me.iyou.mobile.core.storage.FileHomeSyncOutboxStore
 import me.iyou.mobile.core.storage.FilePersonaCacheStore
+import me.iyou.mobile.core.storage.HomeSyncOutboxStore
 import me.iyou.mobile.core.storage.InMemoryEnclavePreferencesStore
 import me.iyou.mobile.crypto.AndroidBiometricAuthenticator
 import me.iyou.mobile.crypto.KeystoreSeedStore
@@ -59,8 +66,17 @@ class AppEnvironment(val application: Application) {
         EnclaveSessionManager(GraceWindowDuration.FIVE_MINUTES)
     }
 
-    val enclaveStore: EnclaveStore by lazy {
+    val contactStore: ContactStore by lazy {
         val contactsFile = File(application.filesDir, "contacts.json")
+        FileContactStore(contactsFile)
+    }
+
+    val homeSyncOutboxStore: HomeSyncOutboxStore by lazy {
+        val syncFile = File(application.filesDir, "sync_outbox.json")
+        FileHomeSyncOutboxStore(syncFile)
+    }
+
+    val enclaveStore: EnclaveStore by lazy {
         val personaCacheFile = File(application.filesDir, "persona_cache.json")
 
         EnclaveStore(
@@ -70,8 +86,9 @@ class AppEnvironment(val application: Application) {
             cryptoBridge = cryptoBridge,
             idpClient = DefaultIdpVerifyClient(),
             deepLinkRouter = DeepLinkRouter(),
-            contactStore = FileContactStore(contactsFile),
+            contactStore = contactStore,
             personaCacheStore = FilePersonaCacheStore(personaCacheFile),
+            homeSyncOutboxStore = homeSyncOutboxStore,
             relayProber = DefaultRelayProber(),
             preferencesStore = InMemoryEnclavePreferencesStore(),
             relayUrl = "wss://relay.iyou.me"
@@ -97,5 +114,35 @@ class AppEnvironment(val application: Application) {
 
     fun onStop() {
         dispatch(EnclaveIntent.PurgeMemory)
+    }
+
+    suspend fun getContacts(): List<PeerContact> {
+        return contactStore.listContacts()
+    }
+
+    suspend fun revokeContact(peerId: String) {
+        contactStore.revokeContact(peerId)
+    }
+
+    suspend fun signDisclosureCard(
+        trustTier: String,
+        disclosedIndices: List<Long>,
+        recipientDid: String?
+    ): String {
+        val seed = sessionManager.getUnlockedSeed()
+        return cryptoBridge.signDisclosureCard(seed, trustTier, disclosedIndices, recipientDid)
+    }
+
+    suspend fun exportVaultBackup(passphrase: String): String {
+        val seed = sessionManager.getUnlockedSeed()
+        val personas = enclaveStore.personaCacheStore.loadCachedPersonas()
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val personasJson = json.encodeToString(personas)
+        val contactsJson = contactStore.exportContactsJson()
+        return cryptoBridge.exportVaultBackup(seed, personasJson, contactsJson, passphrase)
+    }
+
+    fun importVaultBackup(payload: String, passphrase: String): PairedVaultManifest {
+        return cryptoBridge.importVaultBackup(payload, passphrase)
     }
 }

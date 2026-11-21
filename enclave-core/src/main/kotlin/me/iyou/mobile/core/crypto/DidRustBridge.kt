@@ -24,6 +24,53 @@ data class SealedEnvelope(
 )
 
 /**
+ * DTO matching UniFFI `PairingManifestPersonaFfi`.
+ */
+data class PairingManifestPersona(
+    val profileId: String,
+    val name: String,
+    val level: Long,
+    val derivationIndex: Long,
+    val active: Boolean
+)
+
+/**
+ * DTO matching UniFFI `PairedVaultManifestFfi`.
+ */
+data class PairedVaultManifest(
+    val rootSeed: ByteArray,
+    val personas: List<PairingManifestPersona> = emptyList(),
+    val contactsJson: List<String> = emptyList()
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PairedVaultManifest) return false
+        return rootSeed.contentEquals(other.rootSeed) &&
+                personas == other.personas &&
+                contactsJson == other.contactsJson
+    }
+
+    override fun hashCode(): Int {
+        var result = rootSeed.contentHashCode()
+        result = 31 * result + personas.hashCode()
+        result = 31 * result + contactsJson.hashCode()
+        return result
+    }
+}
+
+/**
+ * DTO matching UniFFI `VerifiedDisclosureCardFfi`.
+ */
+data class VerifiedDisclosureCard(
+    val issuerDid: String,
+    val trustTier: String,
+    val disclosedAliases: List<String>,
+    val recipientDid: String,
+    val issuedAtEpoch: Long,
+    val isValid: Boolean
+)
+
+/**
  * Bridge interface abstracting the UniFFI foreign function interface into `did_rust`.
  *
  * Upstream source pin: `1a7034a0965d53eeced6d1b1ff384de587ac9e0c` (`SEC-003`).
@@ -63,7 +110,24 @@ interface DidRustBridge {
         desktopNonceHex: String,
         deviceDid: String,
         sealedPayload: String
-    ): ByteArray
+    ): PairedVaultManifest
+    fun signDisclosureCard(
+        rootSeed: SecureSeedBuffer,
+        trustTier: String,
+        disclosedIndices: List<Long>,
+        recipientDid: String?
+    ): String
+    fun verifyDisclosureCard(cardJson: String): VerifiedDisclosureCard
+    fun exportVaultBackup(
+        rootSeed: SecureSeedBuffer,
+        personasJson: String,
+        contactsJson: String,
+        passphrase: String
+    ): String
+    fun importVaultBackup(
+        backupPayload: String,
+        passphrase: String
+    ): PairedVaultManifest
     fun wrapSeedWithPassphrase(seed: ByteArray, passphrase: String): String
     fun unwrapSeedWithPassphrase(wrappedJson: String, passphrase: String): ByteArray
 }

@@ -5,6 +5,7 @@ import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.Persona
 import me.iyou.mobile.core.domain.models.PresentationProof
 import me.iyou.mobile.core.domain.models.VerifiablePresentation
+import java.util.Base64
 import java.util.UUID
 
 /**
@@ -147,8 +148,69 @@ class DeterministicMockDidRustBridge : DidRustBridge {
         desktopNonceHex: String,
         deviceDid: String,
         sealedPayload: String
-    ): ByteArray {
-        return generateRootSeed()
+    ): PairedVaultManifest {
+        return PairedVaultManifest(
+            rootSeed = generateRootSeed(),
+            personas = listOf(
+                PairingManifestPersona(profileId = "p1", name = "Public Persona", level = 1, derivationIndex = 1, active = true),
+                PairingManifestPersona(profileId = "p2", name = "Contextual Persona", level = 2, derivationIndex = 2, active = false)
+            ),
+            contactsJson = emptyList()
+        )
+    }
+
+    override fun signDisclosureCard(
+        rootSeed: SecureSeedBuffer,
+        trustTier: String,
+        disclosedIndices: List<Long>,
+        recipientDid: String?
+    ): String {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        val issuerDid = "did:key:z6MkMockIssuer$trustTier"
+        val aliases = disclosedIndices.map { "\"did:key:z6MkMockAlias$it\"" }.joinToString(",")
+        val recStr = recipientDid ?: ""
+        return """{"id":"urn:uuid:${UUID.randomUUID()}","issuer":"$issuerDid","trustTier":"$trustTier","disclosedAliases":[$aliases],"recipientDid":"$recStr","proof":{"proofValue":"00".repeat(64)}}"""
+    }
+
+    override fun verifyDisclosureCard(cardJson: String): VerifiedDisclosureCard {
+        val tier = if (cardJson.contains("Level0_5")) "Level0_5" else "Level0"
+        return VerifiedDisclosureCard(
+            issuerDid = "did:key:z6MkMockIssuer",
+            trustTier = tier,
+            disclosedAliases = listOf("did:key:z6MkMockAlias1", "did:key:z6MkMockAlias2"),
+            recipientDid = "",
+            issuedAtEpoch = System.currentTimeMillis() / 1000,
+            isValid = true
+        )
+    }
+
+    override fun exportVaultBackup(
+        rootSeed: SecureSeedBuffer,
+        personasJson: String,
+        contactsJson: String,
+        passphrase: String
+    ): String {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        if (passphrase.length < 6) throw EnclaveError.CryptoBridgeFailed("PIN/Passphrase must be at least 6 characters")
+        val seedBytes = rootSeed.copyBytes()
+        val b64 = Base64.getEncoder().encodeToString(seedBytes)
+        return """{"format":"iyoubackup","ver":1,"kdf":"mock","salt_b64":"bW9jaw==","nonce_b64":"bW9jaw==","ct_b64":"$b64"}"""
+    }
+
+    override fun importVaultBackup(
+        backupPayload: String,
+        passphrase: String
+    ): PairedVaultManifest {
+        if (passphrase.isEmpty() || passphrase.contains("wrong")) {
+            throw EnclaveError.PairingDecryptionFailed("Incorrect passphrase or corrupted envelope")
+        }
+        return PairedVaultManifest(
+            rootSeed = generateRootSeed(),
+            personas = listOf(
+                PairingManifestPersona(profileId = "p1", name = "Public Persona", level = 1, derivationIndex = 1, active = true)
+            ),
+            contactsJson = emptyList()
+        )
     }
 
     override fun wrapSeedWithPassphrase(seed: ByteArray, passphrase: String): String {

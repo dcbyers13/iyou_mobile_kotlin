@@ -25,12 +25,23 @@ data class SealedPairingPayload(
     val rawUri: String
 )
 
+data class InboundContactProposal(
+    val did: String,
+    val nostrPubkeyHex: String? = null,
+    val name: String,
+    val level: Int = 1,
+    val version: Int = 1,
+    val rawUri: String
+)
+
 sealed class ParsedRoute {
     data class AuthChallengeRoute(val challenge: AuthChallenge) : ParsedRoute()
     data class AirlockInviteRoute(val invite: AirlockInvite) : ParsedRoute()
     data class PairingRoute(val payload: String) : ParsedRoute()
     data class PairingFrame1Route(val frame: DesktopPairingFrame) : ParsedRoute()
     data class PairingFrame3Route(val sealed: SealedPairingPayload) : ParsedRoute()
+    data class ContactAddRoute(val proposal: InboundContactProposal) : ParsedRoute()
+    data class DisclosureCardRoute(val cardJson: String) : ParsedRoute()
     data class UnrecognizedRoute(val uriString: String) : ParsedRoute()
 }
 
@@ -151,6 +162,36 @@ class DeepLinkRouter {
                 ttlSeconds = 300.0
             )
             return ParsedRoute.AuthChallengeRoute(challenge)
+        }
+
+        // 4. One-Tap Public Contact QR / Deep Link:
+        // iyoucontact://add?did={did}&pubkey={pubkey}&name={name}&level={level}&ver=1
+        // Universal Link: https://chat.iyou.me/?add={did}&... or https://chat.iyou.me/add?...
+        if (scheme == "iyoucontact" || (host == "chat.iyou.me" && (queryParams.containsKey("did") || queryParams.containsKey("add")))) {
+            val did = queryParams["did"] ?: queryParams["add"].orEmpty()
+            if (did.isNotEmpty()) {
+                val name = queryParams["name"] ?: "Peer"
+                val pubkey = queryParams["pubkey"]
+                val level = queryParams["level"]?.toIntOrNull() ?: 1
+                val ver = queryParams["ver"]?.toIntOrNull() ?: 1
+                val proposal = InboundContactProposal(
+                    did = did,
+                    nostrPubkeyHex = pubkey,
+                    name = name,
+                    level = level,
+                    version = ver,
+                    rawUri = uriString
+                )
+                return ParsedRoute.ContactAddRoute(proposal)
+            }
+        }
+
+        // 5. Project Zero Disclosure Card: iyoucard://claim?card=... or https://iyou.me/card?card=...
+        if (scheme == "iyoucard" || (host == "iyou.me" && uri.path != null && uri.path.contains("card"))) {
+            val cardParam = queryParams["card"] ?: queryParams["data"]
+            if (!cardParam.isNullOrEmpty()) {
+                return ParsedRoute.DisclosureCardRoute(cardParam)
+            }
         }
 
         return ParsedRoute.UnrecognizedRoute(uriString)

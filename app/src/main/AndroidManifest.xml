@@ -66,6 +66,22 @@
                 <data android:scheme="iyouhome" android:host="pair-ack" />
             </intent-filter>
 
+            <!-- Custom URL Scheme: iyoucontact://add -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="iyoucontact" android:host="add" />
+            </intent-filter>
+
+            <!-- Custom URL Scheme: iyoucard://claim -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="iyoucard" android:host="claim" />
+            </intent-filter>
+
             <!-- Custom URL Scheme: iyoupair:// -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -83,6 +99,27 @@
                     android:scheme="https"
                     android:host="iyou.me"
                     android:pathPrefix="/airlock" />
+            </intent-filter>
+
+            <!-- Universal / App Link: https://chat.iyou.me/?add= or /add -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="chat.iyou.me" />
+            </intent-filter>
+
+            <!-- Universal / App Link: https://iyou.me/card -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="iyou.me"
+                    android:pathPrefix="/card" />
             </intent-filter>
 
         </activity>

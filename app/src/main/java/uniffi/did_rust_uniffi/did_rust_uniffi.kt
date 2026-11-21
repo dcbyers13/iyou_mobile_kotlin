@@ -737,6 +737,14 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -764,15 +772,23 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_encrypt_pairing_payload(`seed`: RustBuffer.ByValue,`passphraseOrPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_did_rust_uniffi_fn_func_export_vault_backup(`rootSeed`: RustBuffer.ByValue,`personasJson`: RustBuffer.ByValue,`contactsJson`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_extract_sealed_envelope_from_relay_event(`eventJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_generate_root_seed(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_did_rust_uniffi_fn_func_import_vault_backup(`backupPayload`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_parse_airlock_invite(`inviteToken`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_did_rust_uniffi_fn_func_sign_disclosure_card(`rootSeed`: RustBuffer.ByValue,`trustTier`: RustBuffer.ByValue,`disclosedIndices`: RustBuffer.ByValue,`recipientDid`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_sign_oob_challenge_vp(`rootSeed`: RustBuffer.ByValue,`derivationIndex`: Int,`challengeUuid`: RustBuffer.ByValue,`idpOrigin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_unwrap_seed_with_passphrase(`wrappedJson`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_did_rust_uniffi_fn_func_verify_disclosure_card(`cardJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_verify_presentation(`vpJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -902,15 +918,23 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_did_rust_uniffi_checksum_func_encrypt_pairing_payload(
     ): Short
+    fun uniffi_did_rust_uniffi_checksum_func_export_vault_backup(
+    ): Short
     fun uniffi_did_rust_uniffi_checksum_func_extract_sealed_envelope_from_relay_event(
     ): Short
     fun uniffi_did_rust_uniffi_checksum_func_generate_root_seed(
     ): Short
+    fun uniffi_did_rust_uniffi_checksum_func_import_vault_backup(
+    ): Short
     fun uniffi_did_rust_uniffi_checksum_func_parse_airlock_invite(
+    ): Short
+    fun uniffi_did_rust_uniffi_checksum_func_sign_disclosure_card(
     ): Short
     fun uniffi_did_rust_uniffi_checksum_func_sign_oob_challenge_vp(
     ): Short
     fun uniffi_did_rust_uniffi_checksum_func_unwrap_seed_with_passphrase(
+    ): Short
+    fun uniffi_did_rust_uniffi_checksum_func_verify_disclosure_card(
     ): Short
     fun uniffi_did_rust_uniffi_checksum_func_verify_presentation(
     ): Short
@@ -939,7 +963,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_did_rust_uniffi_checksum_func_build_pairing_relay_event() != 55244.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_did_rust_uniffi_checksum_func_complete_mobile_pairing() != 14234.toShort()) {
+    if (lib.uniffi_did_rust_uniffi_checksum_func_complete_mobile_pairing() != 15058.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_did_rust_uniffi_checksum_func_decrypt_pairing_payload() != 31607.toShort()) {
@@ -951,19 +975,31 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_did_rust_uniffi_checksum_func_encrypt_pairing_payload() != 1889.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_did_rust_uniffi_checksum_func_export_vault_backup() != 22283.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_did_rust_uniffi_checksum_func_extract_sealed_envelope_from_relay_event() != 64680.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_did_rust_uniffi_checksum_func_generate_root_seed() != 4786.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_did_rust_uniffi_checksum_func_import_vault_backup() != 36030.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_did_rust_uniffi_checksum_func_parse_airlock_invite() != 34833.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_did_rust_uniffi_checksum_func_sign_disclosure_card() != 21777.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_did_rust_uniffi_checksum_func_sign_oob_challenge_vp() != 40921.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_did_rust_uniffi_checksum_func_unwrap_seed_with_passphrase() != 4729.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_did_rust_uniffi_checksum_func_verify_disclosure_card() != 61458.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_did_rust_uniffi_checksum_func_verify_presentation() != 22547.toShort()) {
@@ -1286,6 +1322,86 @@ public object FfiConverterTypeMobilePairingSessionFfi: FfiConverterRustBuffer<Mo
 
 
 
+data class PairedVaultManifestFfi (
+    var `rootSeed`: kotlin.ByteArray, 
+    var `personas`: List<PairingManifestPersonaFfi>, 
+    var `contactsJson`: List<kotlin.String>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePairedVaultManifestFfi: FfiConverterRustBuffer<PairedVaultManifestFfi> {
+    override fun read(buf: ByteBuffer): PairedVaultManifestFfi {
+        return PairedVaultManifestFfi(
+            FfiConverterByteArray.read(buf),
+            FfiConverterSequenceTypePairingManifestPersonaFfi.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PairedVaultManifestFfi) = (
+            FfiConverterByteArray.allocationSize(value.`rootSeed`) +
+            FfiConverterSequenceTypePairingManifestPersonaFfi.allocationSize(value.`personas`) +
+            FfiConverterSequenceString.allocationSize(value.`contactsJson`)
+    )
+
+    override fun write(value: PairedVaultManifestFfi, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`rootSeed`, buf)
+            FfiConverterSequenceTypePairingManifestPersonaFfi.write(value.`personas`, buf)
+            FfiConverterSequenceString.write(value.`contactsJson`, buf)
+    }
+}
+
+
+
+data class PairingManifestPersonaFfi (
+    var `profileId`: kotlin.String, 
+    var `name`: kotlin.String, 
+    var `level`: kotlin.UInt, 
+    var `derivationIndex`: kotlin.UInt, 
+    var `active`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePairingManifestPersonaFfi: FfiConverterRustBuffer<PairingManifestPersonaFfi> {
+    override fun read(buf: ByteBuffer): PairingManifestPersonaFfi {
+        return PairingManifestPersonaFfi(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PairingManifestPersonaFfi) = (
+            FfiConverterString.allocationSize(value.`profileId`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterUInt.allocationSize(value.`level`) +
+            FfiConverterUInt.allocationSize(value.`derivationIndex`) +
+            FfiConverterBoolean.allocationSize(value.`active`)
+    )
+
+    override fun write(value: PairingManifestPersonaFfi, buf: ByteBuffer) {
+            FfiConverterString.write(value.`profileId`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterUInt.write(value.`level`, buf)
+            FfiConverterUInt.write(value.`derivationIndex`, buf)
+            FfiConverterBoolean.write(value.`active`, buf)
+    }
+}
+
+
+
 data class SealedEnvelopeFfi (
     var `frameId`: kotlin.String, 
     var `deviceDid`: kotlin.String, 
@@ -1321,6 +1437,54 @@ public object FfiConverterTypeSealedEnvelopeFfi: FfiConverterRustBuffer<SealedEn
             FfiConverterString.write(value.`deviceDid`, buf)
             FfiConverterString.write(value.`ivB64`, buf)
             FfiConverterString.write(value.`ciphertextB64`, buf)
+    }
+}
+
+
+
+data class VerifiedDisclosureCardFfi (
+    var `issuerDid`: kotlin.String, 
+    var `trustTier`: kotlin.String, 
+    var `disclosedAliases`: List<kotlin.String>, 
+    var `recipientDid`: kotlin.String, 
+    var `issuedAtEpoch`: kotlin.Long, 
+    var `isValid`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeVerifiedDisclosureCardFfi: FfiConverterRustBuffer<VerifiedDisclosureCardFfi> {
+    override fun read(buf: ByteBuffer): VerifiedDisclosureCardFfi {
+        return VerifiedDisclosureCardFfi(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: VerifiedDisclosureCardFfi) = (
+            FfiConverterString.allocationSize(value.`issuerDid`) +
+            FfiConverterString.allocationSize(value.`trustTier`) +
+            FfiConverterSequenceString.allocationSize(value.`disclosedAliases`) +
+            FfiConverterString.allocationSize(value.`recipientDid`) +
+            FfiConverterLong.allocationSize(value.`issuedAtEpoch`) +
+            FfiConverterBoolean.allocationSize(value.`isValid`)
+    )
+
+    override fun write(value: VerifiedDisclosureCardFfi, buf: ByteBuffer) {
+            FfiConverterString.write(value.`issuerDid`, buf)
+            FfiConverterString.write(value.`trustTier`, buf)
+            FfiConverterSequenceString.write(value.`disclosedAliases`, buf)
+            FfiConverterString.write(value.`recipientDid`, buf)
+            FfiConverterLong.write(value.`issuedAtEpoch`, buf)
+            FfiConverterBoolean.write(value.`isValid`, buf)
     }
 }
 
@@ -1421,6 +1585,122 @@ public object FfiConverterTypeDidFfiError : FfiConverterRustBuffer<DidFfiExcepti
     }
 
 }
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
+    override fun read(buf: ByteBuffer): kotlin.String? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterString.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.String?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterString.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.String?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterString.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceUInt: FfiConverterRustBuffer<List<kotlin.UInt>> {
+    override fun read(buf: ByteBuffer): List<kotlin.UInt> {
+        val len = buf.getInt()
+        return List<kotlin.UInt>(len) {
+            FfiConverterUInt.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.UInt>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterUInt.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.UInt>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterUInt.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.String>> {
+    override fun read(buf: ByteBuffer): List<kotlin.String> {
+        val len = buf.getInt()
+        return List<kotlin.String>(len) {
+            FfiConverterString.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.String>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterString.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.String>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterString.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRustBuffer<List<PairingManifestPersonaFfi>> {
+    override fun read(buf: ByteBuffer): List<PairingManifestPersonaFfi> {
+        val len = buf.getInt()
+        return List<PairingManifestPersonaFfi>(len) {
+            FfiConverterTypePairingManifestPersonaFfi.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PairingManifestPersonaFfi>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePairingManifestPersonaFfi.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PairingManifestPersonaFfi>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePairingManifestPersonaFfi.write(it, buf)
+        }
+    }
+}
     @Throws(DidFfiException::class) fun `beginMobilePairing`(`frameId`: kotlin.String, `deviceDid`: kotlin.String, `deviceName`: kotlin.String, `verificationCode`: kotlin.String): MobilePairingSessionFfi {
             return FfiConverterTypeMobilePairingSessionFfi.lift(
     uniffiRustCallWithError(DidFfiException) { _status ->
@@ -1441,8 +1721,8 @@ public object FfiConverterTypeDidFfiError : FfiConverterRustBuffer<DidFfiExcepti
     }
     
 
-    @Throws(DidFfiException::class) fun `completeMobilePairing`(`sessionId`: kotlin.String, `desktopX25519PubHex`: kotlin.String, `desktopNonceHex`: kotlin.String, `deviceDid`: kotlin.String, `sealedPayload`: kotlin.String): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
+    @Throws(DidFfiException::class) fun `completeMobilePairing`(`sessionId`: kotlin.String, `desktopX25519PubHex`: kotlin.String, `desktopNonceHex`: kotlin.String, `deviceDid`: kotlin.String, `sealedPayload`: kotlin.String): PairedVaultManifestFfi {
+            return FfiConverterTypePairedVaultManifestFfi.lift(
     uniffiRustCallWithError(DidFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_did_rust_uniffi_fn_func_complete_mobile_pairing(
         FfiConverterString.lower(`sessionId`),FfiConverterString.lower(`desktopX25519PubHex`),FfiConverterString.lower(`desktopNonceHex`),FfiConverterString.lower(`deviceDid`),FfiConverterString.lower(`sealedPayload`),_status)
@@ -1481,6 +1761,16 @@ public object FfiConverterTypeDidFfiError : FfiConverterRustBuffer<DidFfiExcepti
     }
     
 
+    @Throws(DidFfiException::class) fun `exportVaultBackup`(`rootSeed`: kotlin.ByteArray, `personasJson`: kotlin.String, `contactsJson`: kotlin.String, `passphrase`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(DidFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_did_rust_uniffi_fn_func_export_vault_backup(
+        FfiConverterByteArray.lower(`rootSeed`),FfiConverterString.lower(`personasJson`),FfiConverterString.lower(`contactsJson`),FfiConverterString.lower(`passphrase`),_status)
+}
+    )
+    }
+    
+
     @Throws(DidFfiException::class) fun `extractSealedEnvelopeFromRelayEvent`(`eventJson`: kotlin.String): SealedEnvelopeFfi {
             return FfiConverterTypeSealedEnvelopeFfi.lift(
     uniffiRustCallWithError(DidFfiException) { _status ->
@@ -1500,11 +1790,31 @@ public object FfiConverterTypeDidFfiError : FfiConverterRustBuffer<DidFfiExcepti
     }
     
 
+    @Throws(DidFfiException::class) fun `importVaultBackup`(`backupPayload`: kotlin.String, `passphrase`: kotlin.String): PairedVaultManifestFfi {
+            return FfiConverterTypePairedVaultManifestFfi.lift(
+    uniffiRustCallWithError(DidFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_did_rust_uniffi_fn_func_import_vault_backup(
+        FfiConverterString.lower(`backupPayload`),FfiConverterString.lower(`passphrase`),_status)
+}
+    )
+    }
+    
+
     @Throws(DidFfiException::class) fun `parseAirlockInvite`(`inviteToken`: kotlin.String): AirlockInviteFfi {
             return FfiConverterTypeAirlockInviteFfi.lift(
     uniffiRustCallWithError(DidFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_did_rust_uniffi_fn_func_parse_airlock_invite(
         FfiConverterString.lower(`inviteToken`),_status)
+}
+    )
+    }
+    
+
+    @Throws(DidFfiException::class) fun `signDisclosureCard`(`rootSeed`: kotlin.ByteArray, `trustTier`: kotlin.String, `disclosedIndices`: List<kotlin.UInt>, `recipientDid`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(DidFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_did_rust_uniffi_fn_func_sign_disclosure_card(
+        FfiConverterByteArray.lower(`rootSeed`),FfiConverterString.lower(`trustTier`),FfiConverterSequenceUInt.lower(`disclosedIndices`),FfiConverterOptionalString.lower(`recipientDid`),_status)
 }
     )
     }
@@ -1525,6 +1835,16 @@ public object FfiConverterTypeDidFfiError : FfiConverterRustBuffer<DidFfiExcepti
     uniffiRustCallWithError(DidFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_did_rust_uniffi_fn_func_unwrap_seed_with_passphrase(
         FfiConverterString.lower(`wrappedJson`),FfiConverterString.lower(`passphrase`),_status)
+}
+    )
+    }
+    
+
+    @Throws(DidFfiException::class) fun `verifyDisclosureCard`(`cardJson`: kotlin.String): VerifiedDisclosureCardFfi {
+            return FfiConverterTypeVerifiedDisclosureCardFfi.lift(
+    uniffiRustCallWithError(DidFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_did_rust_uniffi_fn_func_verify_disclosure_card(
+        FfiConverterString.lower(`cardJson`),_status)
 }
     )
     }

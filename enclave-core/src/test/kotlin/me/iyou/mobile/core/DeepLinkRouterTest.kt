@@ -100,4 +100,34 @@ class DeepLinkRouterTest {
         assertEquals("aXZiNjQ=", route3.sealed.ivB64)
         assertEquals("Y2lwaGVydGV4dGI2NA==", route3.sealed.ciphertextB64)
     }
+
+    @Test
+    fun testParseContactAddDeepLink() {
+        val uri = "iyoucontact://add?did=did%3Akey%3Az6MkuAlice&pubkey=02abcdef010203&name=Alice+Wonder&level=1&ver=1"
+        val route = router.parse(uri)
+        assertTrue(route is ParsedRoute.ContactAddRoute)
+        assertEquals("did:key:z6MkuAlice", route.proposal.did)
+        assertEquals("Alice Wonder", route.proposal.name)
+        assertEquals("02abcdef010203", route.proposal.nostrPubkeyHex)
+        assertEquals(1, route.proposal.level)
+    }
+
+    @Test
+    fun testParseContactAddUniversalLink() {
+        val uri = "https://chat.iyou.me/?add=did%3Akey%3Az6MkuBob&name=Bob"
+        val route = router.parse(uri)
+        assertTrue(route is ParsedRoute.ContactAddRoute)
+        assertEquals("did:key:z6MkuBob", route.proposal.did)
+        assertEquals("Bob", route.proposal.name)
+        assertEquals(1, route.proposal.level)
+    }
+
+    @Test
+    fun testParseDisclosureCardDeepLink() {
+        val cardJson = "{\"issuer_did\":\"did:key:z6MkuIssuer\",\"trust_tier\":\"Level0\"}"
+        val uri = "iyoucard://claim?card=%7B%22issuer_did%22%3A%22did%3Akey%3Az6MkuIssuer%22%2C%22trust_tier%22%3A%22Level0%22%7D"
+        val route = router.parse(uri)
+        assertTrue(route is ParsedRoute.DisclosureCardRoute)
+        assertEquals(cardJson, route.cardJson)
+    }
 }

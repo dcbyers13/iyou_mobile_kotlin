@@ -1,0 +1,210 @@
+package me.iyou.mobile.core
+
+import kotlinx.coroutines.runBlocking
+import me.iyou.mobile.core.crypto.DeterministicMockDidRustBridge
+import me.iyou.mobile.core.crypto.InMemorySeedStore
+import me.iyou.mobile.core.crypto.PairedVaultManifest
+import me.iyou.mobile.core.crypto.PairingManifestPersona
+import me.iyou.mobile.core.crypto.SecureSeedBuffer
+import me.iyou.mobile.core.domain.models.PeerTrustLevel
+import me.iyou.mobile.core.domain.models.SyncItemKind
+import me.iyou.mobile.core.domain.state.EnclaveIntent
+import me.iyou.mobile.core.domain.state.EnclaveStatus
+import me.iyou.mobile.core.domain.state.EnclaveStore
+import me.iyou.mobile.core.router.InboundContactProposal
+import me.iyou.mobile.core.storage.FileContactStore
+import me.iyou.mobile.core.storage.FileHomeSyncOutboxStore
+import me.iyou.mobile.core.storage.FilePersonaCacheStore
+import org.junit.jupiter.api.Test
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class MultiPersonaAndBackupTest {
+
+    @Test
+    fun testDynamicMultiL2PersonaCreationAndSync() = runBlocking {
+        val seedStore = InMemorySeedStore()
+        val cryptoBridge = DeterministicMockDidRustBridge()
+        val tempSyncFile = File.createTempFile("test_sync", ".json")
+        tempSyncFile.deleteOnExit()
+        val syncStore = FileHomeSyncOutboxStore(tempSyncFile)
+        val tempPersonaFile = File.createTempFile("test_personas", ".json")
+        tempPersonaFile.deleteOnExit()
+        val personaCache = FilePersonaCacheStore(tempPersonaFile)
+
+        val store = EnclaveStore(
+            seedStore = seedStore,
+            cryptoBridge = cryptoBridge,
+            homeSyncOutboxStore = syncStore,
+            personaCacheStore = personaCache
+        )
+
+        // Initialize enclave
+        store.dispatch(EnclaveIntent.CreateNewEnclave)
+        var state = store.getState()
+        assertTrue(state.isUnlocked)
+        // Baseline: Level 1 and Level 2
+        assertEquals(2, state.availablePersonas.size)
+        assertEquals(1L, state.availablePersonas[0].index)
+        assertEquals(2L, state.availablePersonas[1].index)
+
+        // Create new contextual persona (L3)
+        store.dispatch(EnclaveIntent.CreateContextualPersona("Alliance Context"))
+        state = store.getState()
+        assertEquals(3, state.availablePersonas.size)
+
+        val newPersona = state.availablePersonas.last()
+        assertEquals(3L, newPersona.index)
+        assertEquals("Alliance Context", newPersona.label)
+        assertEquals(2, newPersona.level) // Contextual persona tier is Level 2+
+
+        // Verify sync queue item
+        val pendingSync = syncStore.listPendingItems()
+        assertEquals(1, pendingSync.size)
+        assertEquals(SyncItemKind.PERSONA_UPDATE, pendingSync[0].kind)
+        assertTrue(pendingSync[0].payloadJson.contains("\"derivation_index\":3"))
+        assertTrue(pendingSync[0].payloadJson.contains("Alliance Context"))
+
+        // Create another contextual persona (L4)
+        store.dispatch(EnclaveIntent.CreateContextualPersona(null))
+        state = store.getState()
+        assertEquals(4, state.availablePersonas.size)
+        assertEquals(4L, state.availablePersonas.last().index)
+        assertEquals("Contextual Persona (L4)", state.availablePersonas.last().label)
+    }
+
+    @Test
+    fun testConfirmAddContactAndClaimDisclosureCard() = runBlocking {
+        val seedStore = InMemorySeedStore()
+        val cryptoBridge = DeterministicMockDidRustBridge()
+        val tempContactFile = File.createTempFile("test_contacts_flow", ".json")
+        tempContactFile.deleteOnExit()
+        val contactStore = FileContactStore(tempContactFile)
+        val tempSyncFile = File.createTempFile("test_sync_flow", ".json")
+        tempSyncFile.deleteOnExit()
+        val syncStore = FileHomeSyncOutboxStore(tempSyncFile)
+
+        val store = EnclaveStore(
+            seedStore = seedStore,
+            cryptoBridge = cryptoBridge,
+            contactStore = contactStore,
+            homeSyncOutboxStore = syncStore
+        )
+
+        store.dispatch(EnclaveIntent.CreateNewEnclave)
+
+        // 1. Confirm Inbound Contact Proposal
+        val proposal = InboundContactProposal(
+            did = "did:key:z6MkuBobPeer",
+            nostrPubkeyHex = "02abcdef01020304",
+            name = "Bob",
+            level = 1,
+            version = 1,
+            rawUri = "iyoucontact://add?did=did:key:z6MkuBobPeer&name=Bob"
+        )
+        store.dispatch(EnclaveIntent.ConfirmAddContact(proposal))
+
+        val contacts = contactStore.listContacts()
+        assertEquals(1, contacts.size)
+        assertEquals("did:key:z6MkuBobPeer", contacts[0].peerId)
+        assertEquals("Bob", contacts[0].displayName)
+        assertEquals(PeerTrustLevel.LEVEL1, contacts[0].trustLevel)
+
+        // Verify sync item queued
+        var syncItems = syncStore.listPendingItems()
+        assertEquals(1, syncItems.size)
+        assertEquals(SyncItemKind.CONTACT_UPSERT, syncItems[0].kind)
+
+        // 2. Claim Project Zero Disclosure Card
+        val cardJson = """{"issuer_did":"did:key:z6MkuAliceRoot","trust_tier":"Level0","disclosed_aliases":["did:key:z6MkuAlias1","did:key:z6MkuAlias2"],"recipient_did":"","issued_at_epoch":1700000000,"is_valid":true}"""
+        store.dispatch(EnclaveIntent.ClaimDisclosureCard(cardJson))
+
+        val updatedContacts = contactStore.listContacts()
+        assertEquals(2, updatedContacts.size)
+        val claimed = updatedContacts.first { it.peerId == "did:key:z6MkuAliceRoot" }
+        assertEquals(PeerTrustLevel.LEVEL0, claimed.trustLevel)
+        assertEquals(2, claimed.disclosedAliases.size)
+
+        syncItems = syncStore.listPendingItems()
+        assertEquals(2, syncItems.size)
+    }
+
+    @Test
+    fun testPairedVaultManifestV2Hydration() = runBlocking {
+        val seedStore = InMemorySeedStore()
+        val cryptoBridge = DeterministicMockDidRustBridge()
+        val tempContactFile = File.createTempFile("test_contacts_manifest", ".json")
+        tempContactFile.deleteOnExit()
+        val contactStore = FileContactStore(tempContactFile)
+        val tempPersonaFile = File.createTempFile("test_persona_manifest", ".json")
+        tempPersonaFile.deleteOnExit()
+        val personaCache = FilePersonaCacheStore(tempPersonaFile)
+
+        val store = EnclaveStore(
+            seedStore = seedStore,
+            cryptoBridge = cryptoBridge,
+            contactStore = contactStore,
+            personaCacheStore = personaCache
+        )
+
+        val rawSeed = cryptoBridge.generateRootSeed()
+        val manifest = PairedVaultManifest(
+            rootSeed = rawSeed,
+            personas = listOf(
+                PairingManifestPersona("p0", "Root Anchor", 0, 0, false), // Level 0 must be ignored
+                PairingManifestPersona("p1", "Public Presence", 1, 1, true),
+                PairingManifestPersona("p2", "Engineering Persona", 2, 2, true),
+                PairingManifestPersona("p3", "Secret Alliance", 2, 5, true)
+            ),
+            contactsJson = listOf(
+                """{"peer_id":"did:key:z6MkuCarol","display_name":"Carol","trust_level":"Level1"}"""
+            )
+        )
+
+        store.dispatch(EnclaveIntent.ImportManifest(manifest))
+
+        val state = store.getState()
+        assertTrue(state.isUnlocked)
+        // Level 0 excluded -> personas with index 1, 2, 5
+        assertEquals(3, state.availablePersonas.size)
+        assertFalse(state.availablePersonas.any { it.isRootAnchor })
+        assertEquals(1L, state.availablePersonas[0].index)
+        assertEquals("Public Presence", state.availablePersonas[0].label)
+        assertEquals(2L, state.availablePersonas[1].index)
+        assertEquals("Engineering Persona", state.availablePersonas[1].label)
+        assertEquals(5L, state.availablePersonas[2].index)
+        assertEquals("Secret Alliance", state.availablePersonas[2].label)
+
+        // Contact hydrated
+        val contacts = contactStore.listContacts()
+        assertEquals(1, contacts.size)
+        assertEquals("Carol", contacts[0].displayName)
+    }
+
+    @Test
+    fun testVaultBackupExportAndImportRoundtrip() {
+        val cryptoBridge = DeterministicMockDidRustBridge()
+        val rootSeed = SecureSeedBuffer(cryptoBridge.generateRootSeed())
+        val passphrase = "correct-horse-battery-staple"
+        val personasJson = """[{"level":1,"index":1,"didKey":"did:key:z6MkuTest1","label":"Public"}]"""
+        val contactsJson = """{"contacts":[{"peer_id":"did:key:z6MkuPeer1","display_name":"Alice"}]}"""
+
+        val armoredBackup = cryptoBridge.exportVaultBackup(
+            rootSeed = rootSeed,
+            personasJson = personasJson,
+            contactsJson = contactsJson,
+            passphrase = passphrase
+        )
+        assertNotNull(armoredBackup)
+        assertTrue(armoredBackup.isNotEmpty())
+
+        val imported = cryptoBridge.importVaultBackup(armoredBackup, passphrase)
+        assertNotNull(imported)
+        assertTrue(imported.rootSeed.contentEquals(rootSeed.copyBytes()))
+        assertEquals(1, imported.personas.size)
+        assertEquals(1, imported.contactsJson.size)
+    }
+}

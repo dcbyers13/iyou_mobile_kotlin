@@ -66,3 +66,27 @@
   - [x] `RelayProber` connectivity & latency probing.
   - [x] Live latency HUD pill on dashboard with manual tap refresh.
 - [x] `MultiModeUnlockAndSettingsTest`, `DualModePairingTest`, and `ColdBootHydrationTest`.
+
+---
+
+## Milestone 5: V2 Pairing Manifest, Multi-L2 Personas, Project Zero Disclosure Cards, Vault Backup & My QR (COMPLETE)
+- [x] **UniFFI Schema & Rust Parity:**
+  - [x] Synchronized `did_rust_uniffi.udl`, `lib.rs`, and `Cargo.toml` with `complete_mobile_pairing` returning `PairedVaultManifestFfi`, `sign_disclosure_card`, `verify_disclosure_card`, `export_vault_backup`, `import_vault_backup`.
+  - [x] Regenerated Kotlin UniFFI bindings in `app/src/main/java/uniffi/did_rust_uniffi/did_rust_uniffi.kt`.
+- [x] **Dynamic Multi-L2 Persona Management:**
+  - [x] Hydrate arbitrary persona derivation indices from pairing manifest v2 (strictly excluding Level 0 index 0).
+  - [x] Local "+ New Contextual Persona (L2)" creation (`max(derivationIndex) + 1`), queuing `PendingSyncItem` deltas in `HomeSyncOutboxStore`.
+  - [x] Enforce Level 0 exclusion from routine signing pickers and challenge verification.
+- [x] **Project Zero Contact Enclave & Identity Cards:**
+  - [x] Upgraded `PeerContact` / `ContactStore` with `nostrPubkeyHex`, `revokedAt`, `isRevoked`, and `revokeContact(peerId)`.
+  - [x] `ShareIdentityCardDialog` supporting Level 0 Inner Circle vs Level 0.5 Trusted Alliance selective disclosure.
+  - [x] Deep link routing for `iyoucard://claim?card=...` and inbound card claim confirmation.
+- [x] **Vault Backup & Phone-to-Phone Transfer:**
+  - [x] Passphrase-protected `export_vault_backup` generating encrypted QR and armored `.iyoubackup` export.
+  - [x] `import_vault_backup` restoring paired vault manifest v2 and hydrating enclave state.
+- [x] **One-Tap Public Contact QR ("My QR"):**
+  - [x] "My QR" shortcut placed directly alongside "Scan QR" on main dashboard in standard and Simple Mode (zero prompt required).
+  - [x] `MyContactQrDialog` encoding `iyoucontact://add?did={did}&pubkey={pubkey}&name={name}&level={level}&ver=1` with persona switcher pill (L1 default, L2+ selectable, L0 excluded) and copy link button.
+  - [x] Inbound contact scan handling with one-tap confirmation banner and automatic home sync queueing.
+- [x] **Parity Tests (`enclave-core/src/test/`):**
+  - [x] `MultiPersonaAndBackupTest`, updated `DeepLinkRouterTest`, and `ContactStoreTest`.

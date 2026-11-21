@@ -43,6 +43,12 @@ data class PeerContact(
     @SerialName("is_mutual")
     val isMutual: Boolean = false,
 
+    @SerialName("nostr_pubkey_hex")
+    val nostrPubkeyHex: String? = null,
+
+    @SerialName("revoked_at")
+    val revokedAt: Long? = null,
+
     @SerialName("created_at")
     val createdAt: Long = System.currentTimeMillis() / 1000,
 
@@ -50,6 +56,7 @@ data class PeerContact(
     val updatedAt: Long = System.currentTimeMillis() / 1000
 ) {
     val id: String get() = peerId
+    val isRevoked: Boolean get() = revokedAt != null
 }
 
 /**

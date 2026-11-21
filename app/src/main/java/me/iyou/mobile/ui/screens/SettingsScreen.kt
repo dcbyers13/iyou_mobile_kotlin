@@ -7,6 +7,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,11 +29,11 @@ import me.iyou.mobile.ui.theme.*
 fun SettingsDialog(
     state: EnclaveViewState,
     onDismiss: () -> Unit,
-    onIntent: (EnclaveIntent) -> Unit
+    onIntent: (EnclaveIntent) -> Unit,
+    onOpenShareIdentityCard: () -> Unit,
+    onOpenVaultBackup: () -> Unit
 ) {
     val scrollState = rememberScrollState()
-    var newPassphrase by remember { mutableStateOf("") }
-    var currentPassphrase by remember { mutableStateOf("") }
     var editingPersonaKey by remember { mutableStateOf<String?>(null) }
     var editingLabelText by remember { mutableStateOf("") }
 
@@ -75,6 +77,55 @@ fun SettingsDialog(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
+                // Identity & Vault Management
+                Text(
+                    text = "IDENTITY & VAULT MANAGEMENT",
+                    color = TextSlate400,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(
+                    onClick = onOpenShareIdentityCard,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Share Identity Card (Project Zero)", color = TextSlate100, fontSize = 13.sp)
+                        Icon(Icons.Default.Share, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(16.dp))
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(
+                    onClick = onOpenVaultBackup,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Vault Backup & Phone Transfer", color = TextSlate100, fontSize = 13.sp)
+                        Icon(Icons.Default.CloudSync, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(16.dp))
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
                 // Unlock Mode Selection
                 Text(
                     text = "UNLOCK GATE MODE",
@@ -98,9 +149,7 @@ fun SettingsDialog(
                             if (state.unlockMode == mode) PrimaryBlue else BorderDark
                         ),
                         onClick = {
-                            if (mode.requiresPassphrase) {
-                                // Requires setting passphrase
-                            } else {
+                            if (!mode.requiresPassphrase) {
                                 onIntent(EnclaveIntent.SetUnlockMode(mode, null, null))
                             }
                         }

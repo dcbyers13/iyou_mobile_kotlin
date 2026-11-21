@@ -5,6 +5,7 @@ import me.iyou.mobile.core.domain.models.AuthChallenge
 import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
 import me.iyou.mobile.core.domain.models.Persona
+import me.iyou.mobile.core.router.InboundContactProposal
 
 /**
  * Platform-agnostic Enclave View State (1:1 Swift parity).
@@ -28,7 +29,9 @@ data class EnclaveViewState(
     val unlockMode: EnclaveUnlockMode = EnclaveUnlockMode.BIOMETRIC_ONLY,
     val isSimpleMode: Boolean = false,
     val relayEndpoints: List<String> = listOf("wss://relay.iyou.me"),
-    val activeRelayUrl: String = "wss://relay.iyou.me"
+    val activeRelayUrl: String = "wss://relay.iyou.me",
+    val pendingContactProposal: InboundContactProposal? = null,
+    val pendingDisclosureCard: String? = null
 ) {
     val isUnlocked: Boolean
         get() = status is EnclaveStatus.Unlocked
