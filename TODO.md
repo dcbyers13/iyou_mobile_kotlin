@@ -112,3 +112,29 @@
   - [x] Parse `iyouhome://dependent?bundle=...` (JSON and query-parameter encoding) in `DeepLinkRouter`.
   - [x] Handle `EnclaveIntent.ImportDependentLeaf` in `EnclaveStore`: provision single delegated leaf persona, mark `isDependentLeaf = true`, bypass unbacked warning, and enforce zero root seed derivation guard (`CreateContextualPersona` restricted).
   - [x] Unit test coverage in `DeepLinkRouterTest` and `MultiPersonaAndBackupTest`.
+
+---
+
+## Milestone 7: Final Conformance Pass — OMNI-ENCLAVE-SPEC-V1 & OMNI-ENCLAVE-UI-V1 (COMPLETE)
+- [x] **Argon2id `ver: 2` Local Gate Wrapping (`rust/did_rust_uniffi`):**
+  - [x] Added `argon2 = "0.5"` with memory-hard parameters (`m_cost = 65536`, `t_cost = 3`, `p_cost = 1`) + `HKDF-SHA256` + `AES-256-GCM` authenticated encryption.
+  - [x] Backward compatibility unwrapping legacy `"ver": 1` HKDF envelopes.
+  - [x] Auto-upgrade legacy `"ver": 1` envelopes to `"ver": 2` Argon2id on next successful unlock in `EnclaveSessionManager`.
+  - [x] All 4 unit tests passing in `rust/did_rust_uniffi` (`cargo test`).
+  - [x] Regenerated Kotlin UniFFI bindings via `./scripts/build_did_rust_android.sh`.
+- [x] **Visual Conformance: Lock Posture Pulse & 4-Button Action Bar (`OMNI-ENCLAVE-UI-V1` §3.2–3.3):**
+  - [x] Posture Header with Lock Posture Pulse dot:
+    - [x] Emerald dot (`0xFF10B981`) + `"Unlocked · {remaining}m left"`.
+    - [x] Amber dot (`0xFFF59E0B`) + `"Enclave Locked"`.
+    - [x] Crimson dot (`0xFFEF4444`) + `"Hardware Isolated"` on error/panic.
+  - [x] High-visibility one-tap **"Lock Now"** trigger button and settings gear icon.
+  - [x] Canonical 4-Button Quick Action Bar across both compact phone (<600dp) and tablet split-cockpit (>=600dp):
+    - [x] **Scan QR** (primary action).
+    - [x] **My QR** (instant sovereign contact card).
+    - [x] **Pair Device** (desktop companion pairing).
+    - [x] **Contacts** (sovereign contact book).
+  - [x] Updated Simple Mode with all 4 canonical quick actions.
+- [x] **Dependent Leaf Persistence (`OMNI-ENCLAVE-SPEC-V1` §4.2):**
+  - [x] Updated `PersonaCacheStore` to serialize `persona_cache.json` under `cached_personas` envelope with `is_dependent_leaf` boolean flag.
+  - [x] Cold-boot hydration restores `isDependentLeaf` posture from cache without unsealing root seed.
+  - [x] Tested in `MultiPersonaAndBackupTest`.

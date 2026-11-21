@@ -225,11 +225,10 @@ class MultiPersonaAndBackupTest {
         )
 
         val bundle = DependentProvisioningBundle(
-            leafDid = "did:key:z6MkuDependentLeafKey99",
+            did = "did:key:z6MkuDependentLeafKey99",
             nostrPubkeyHex = "a1b2c3d4e5f60718293a4b5c6d7e8f90",
             guardianDid = "did:key:z6MkuParentGuardianAnchor",
-            label = "Kid Tablet Leaf",
-            derivationIndex = 42L
+            petname = "Kid Tablet Leaf"
         )
 
         store.dispatch(EnclaveIntent.ImportDependentLeaf(bundle))
@@ -240,12 +239,12 @@ class MultiPersonaAndBackupTest {
         assertTrue(state.hasBackedUpVault)
         assertTrue(state.isUnbackedBannerDismissed)
 
-        // Only 1 persona present, index 42, not root anchor
+        // Only 1 persona present, not root anchor
         assertEquals(1, state.availablePersonas.size)
         val leafPersona = state.availablePersonas.first()
         assertEquals("did:key:z6MkuDependentLeafKey99", leafPersona.didKey)
-        assertEquals(42L, leafPersona.index)
         assertEquals("Kid Tablet Leaf", leafPersona.label)
+        assertTrue(leafPersona.isDependentLeaf)
         assertFalse(leafPersona.isRootAnchor)
         assertEquals(leafPersona, state.activePersona)
 
@@ -258,6 +257,84 @@ class MultiPersonaAndBackupTest {
         assertTrue(
             (restrictedState.error as EnclaveError.CryptoBridgeFailed).message.contains("restricted to their delegated persona")
         )
+    }
+
+    @Test
+    fun testPersonaCacheStoreEnvelopeConformsToSpecV1() = runBlocking {
+        val tempFile = File.createTempFile("persona_cache_spec", ".json")
+        tempFile.deleteOnExit()
+        val cacheStore = FilePersonaCacheStore(tempFile)
+
+        val personas = listOf(
+            Persona(
+                level = 1,
+                index = 1,
+                didKey = "did:key:z6MkujsSdMm1j7QqUNaZo8U8kkcJNfFNikUQYJzmZX4wwgND",
+                label = "David Byers",
+                isDependentLeaf = false,
+                nostrPubkeyHex = "e8a1f2c4b69d801247a3e5c9b7d8f1e2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c",
+                active = true
+            ),
+            Persona(
+                level = 1,
+                index = 2,
+                didKey = "did:key:z6MkuDependentKidLeaf",
+                label = "Kid Leaf",
+                isDependentLeaf = true,
+                nostrPubkeyHex = "a1b2c3d4",
+                active = true
+            )
+        )
+
+        cacheStore.saveCachedPersonas(personas)
+
+        // Verify JSON envelope schema on disk matching OMNI-ENCLAVE-SPEC-V1 §4.2
+        val diskJson = tempFile.readText()
+        assertTrue(diskJson.contains("\"cached_personas\""))
+        assertTrue(diskJson.contains("\"is_dependent_leaf\": false") || diskJson.contains("\"is_dependent_leaf\":false"))
+        assertTrue(diskJson.contains("\"is_dependent_leaf\": true") || diskJson.contains("\"is_dependent_leaf\":true"))
+        assertTrue(diskJson.contains("\"derivation_index\": 1") || diskJson.contains("\"derivation_index\":1"))
+
+        // Verify hydration restores isDependentLeaf flag
+        val loaded = cacheStore.loadCachedPersonas()
+        assertEquals(2, loaded.size)
+        assertFalse(loaded[0].isDependentLeaf)
+        assertTrue(loaded[1].isDependentLeaf)
+        assertEquals("David Byers", loaded[0].label)
+        assertEquals("Kid Leaf", loaded[1].label)
+    }
+
+    @Test
+    fun testLegacyV1ToV2EnvelopeAutoUpgradeOnUnlock() = runBlocking {
+        val seedStore = InMemorySeedStore()
+        val cryptoBridge = DeterministicMockDidRustBridge()
+        val sessionManager = me.iyou.mobile.core.crypto.EnclaveSessionManager()
+        val authenticator = object : me.iyou.mobile.core.crypto.BiometricAuthenticator {
+            override suspend fun authenticate(reason: String): Boolean = true
+        }
+
+        val rawSeed = cryptoBridge.generateRootSeed()
+        val legacyV1Json = """{"ver":1,"kdf":"hkdf-sha256","salt_b64":"MDEyMzQ1Njc4OWFiY2RlZg==","nonce_b64":"MDEyMzQ1Njc4OWFi","ct_b64":"deadbeef"}"""
+        seedStore.saveSeed(SecureSeedBuffer(rawSeed), me.iyou.mobile.core.domain.models.EnclaveUnlockMode.PASSPHRASE_ONLY, legacyV1Json)
+
+        assertEquals(legacyV1Json, seedStore.loadWrappedPayload())
+
+        // Unlock with passphrase triggers auto-upgrade
+        sessionManager.unlockWithPassphrase(
+            passphrase = "correct-horse-battery-staple",
+            seedStore = seedStore,
+            authenticator = authenticator,
+            cryptoBridge = cryptoBridge
+        )
+
+        assertTrue(sessionManager.isUnlocked())
+
+        // Stored payload must now be upgraded to ver 2 Argon2id
+        val upgradedJson = seedStore.loadWrappedPayload()
+        assertNotNull(upgradedJson)
+        assertTrue(upgradedJson.contains("\"ver\":2"))
+        assertTrue(upgradedJson.contains("argon2id"))
+    }
     }
 
     @Test

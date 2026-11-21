@@ -2,6 +2,8 @@ package me.iyou.mobile.core.storage
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import me.iyou.mobile.core.domain.models.EnclaveError
@@ -15,6 +17,32 @@ interface PersonaCacheStore {
     suspend fun clearCachedPersonas()
 }
 
+@Serializable
+data class PersonaCacheEnvelope(
+    @SerialName("cached_personas")
+    val cachedPersonas: List<CachedPersonaItem>
+)
+
+@Serializable
+data class CachedPersonaItem(
+    @SerialName("profile_id")
+    val profileId: String = "persona",
+    @SerialName("name")
+    val name: String = "",
+    @SerialName("level")
+    val level: Int = 1,
+    @SerialName("derivation_index")
+    val derivationIndex: Long = 1L,
+    @SerialName("did_key")
+    val didKey: String = "",
+    @SerialName("nostr_pubkey_hex")
+    val nostrPubkeyHex: String? = null,
+    @SerialName("is_dependent_leaf")
+    val isDependentLeaf: Boolean = false,
+    @SerialName("active")
+    val active: Boolean = true
+)
+
 class FilePersonaCacheStore(
     private val storageFile: File? = null
 ) : PersonaCacheStore {
@@ -26,36 +54,23 @@ class FilePersonaCacheStore(
     }
 
     override suspend fun loadCachedPersonas(): List<Persona> = mutex.withLock {
-        val file = storageFile ?: return@withLock emptyList()
-        if (!file.exists()) return@withLock emptyList()
-        try {
-            json.decodeFromString<List<Persona>>(file.readText())
-        } catch (_: Exception) {
-            emptyList()
-        }
+        loadCachedPersonasInternal()
     }
 
     override suspend fun saveCachedPersonas(personas: List<Persona>) = mutex.withLock {
-        val file = storageFile ?: return@withLock
-        file.parentFile?.mkdirs()
-        file.writeText(json.encodeToString(personas))
+        saveCachedPersonasInternal(personas)
     }
 
     override suspend fun updatePersonaLabel(didKey: String, newLabel: String) = mutex.withLock {
-        val file = storageFile ?: return@withLock
-        if (!file.exists()) return@withLock
-        val personas = try {
-            json.decodeFromString<List<Persona>>(file.readText()).toMutableList()
-        } catch (_: Exception) {
-            return@withLock
-        }
-        val idx = personas.indexOfFirst { it.didKey == didKey }
+        val current = loadCachedPersonasInternal()
+        val idx = current.indexOfFirst { it.didKey == didKey }
         if (idx >= 0) {
-            if (personas[idx].isRootAnchor) {
+            if (current[idx].isRootAnchor) {
                 throw EnclaveError.RootAnchorRestricted
             }
-            personas[idx] = personas[idx].copy(label = newLabel.trim())
-            file.writeText(json.encodeToString(personas))
+            val updated = current.toMutableList()
+            updated[idx] = updated[idx].copy(label = newLabel.trim())
+            saveCachedPersonasInternal(updated)
         }
     }
 
@@ -63,5 +78,56 @@ class FilePersonaCacheStore(
         storageFile?.let {
             if (it.exists()) it.delete()
         }
+    }
+
+    private fun loadCachedPersonasInternal(): List<Persona> {
+        val file = storageFile ?: return emptyList()
+        if (!file.exists()) return emptyList()
+        val text = file.readText().trim()
+        if (text.isEmpty()) return emptyList()
+        return try {
+            if (text.startsWith("{")) {
+                val envelope = json.decodeFromString<PersonaCacheEnvelope>(text)
+                envelope.cachedPersonas.map { item ->
+                    Persona(
+                        level = item.level,
+                        index = item.derivationIndex,
+                        didKey = item.didKey,
+                        label = item.name,
+                        isDependentLeaf = item.isDependentLeaf,
+                        nostrPubkeyHex = item.nostrPubkeyHex,
+                        active = item.active
+                    )
+                }
+            } else {
+                json.decodeFromString<List<Persona>>(text)
+            }
+        } catch (_: Exception) {
+            try {
+                json.decodeFromString<List<Persona>>(text)
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
+
+    private fun saveCachedPersonasInternal(personas: List<Persona>) {
+        val file = storageFile ?: return
+        file.parentFile?.mkdirs()
+        val envelope = PersonaCacheEnvelope(
+            cachedPersonas = personas.map { p ->
+                CachedPersonaItem(
+                    profileId = if (p.isPublicPersona) "default-persona" else "persona-${p.index}",
+                    name = p.label,
+                    level = p.level,
+                    derivationIndex = p.index,
+                    didKey = p.didKey,
+                    nostrPubkeyHex = p.nostrPubkeyHex,
+                    isDependentLeaf = p.isDependentLeaf,
+                    active = p.active
+                )
+            }
+        )
+        file.writeText(json.encodeToString(envelope))
     }
 }

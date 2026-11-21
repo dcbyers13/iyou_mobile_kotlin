@@ -217,7 +217,8 @@ class DeterministicMockDidRustBridge : DidRustBridge {
         if (passphrase.trim().length < 6) {
             throw EnclaveError.CryptoBridgeFailed("Passphrase must be at least 6 characters")
         }
-        return """{"alg":"Argon2id+AES-256-GCM","salt":"0102030405060708090a0b0c0d0e0f10","nonce":"0102030405060708090a0b0c","ciphertext":"${seed.joinToString("") { "%02x".format(it) }}"}"""
+        val ctB64 = Base64.getEncoder().encodeToString(seed)
+        return """{"ver":2,"kdf":"argon2id","params":{"m_cost":65536,"t_cost":3,"p_cost":1},"salt_hex":"0102030405060708090a0b0c0d0e0f10","nonce_hex":"0102030405060708090a0b0c","ciphertext_b64":"$ctB64","tag_b64":"bW9ja3RhZw=="}"""
     }
 
     override fun unwrapSeedWithPassphrase(wrappedJson: String, passphrase: String): ByteArray {

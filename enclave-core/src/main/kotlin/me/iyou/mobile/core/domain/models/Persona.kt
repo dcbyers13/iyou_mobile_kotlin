@@ -1,5 +1,6 @@
 package me.iyou.mobile.core.domain.models
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -15,7 +16,12 @@ data class Persona(
     val level: Int,
     val index: Long,
     val didKey: String,
-    val label: String
+    val label: String,
+    @SerialName("is_dependent_leaf")
+    val isDependentLeaf: Boolean = false,
+    @SerialName("nostr_pubkey_hex")
+    val nostrPubkeyHex: String? = null,
+    val active: Boolean = true
 ) {
     val id: String get() = didKey
 

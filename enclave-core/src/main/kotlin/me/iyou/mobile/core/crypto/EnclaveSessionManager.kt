@@ -77,6 +77,7 @@ class EnclaveSessionManager(
             }
             val wrappedJson = seedStore.loadWrappedPayload(reason) ?: throw EnclaveError.SeedNotFound
             val seedBytes = cryptoBridge.unwrapSeedWithPassphrase(wrappedJson, passphrase)
+            upgradeEnvelopeIfLegacy(seedBytes, wrappedJson, passphrase, seedStore, cryptoBridge, reason)
             val buffer = SecureSeedBuffer(seedBytes)
             inMemorySeed?.wipe()
             inMemorySeed = buffer
@@ -84,6 +85,7 @@ class EnclaveSessionManager(
         } else if (mode == EnclaveUnlockMode.PASSPHRASE_ONLY) {
             val wrappedJson = seedStore.loadWrappedPayload(reason) ?: throw EnclaveError.SeedNotFound
             val seedBytes = cryptoBridge.unwrapSeedWithPassphrase(wrappedJson, passphrase)
+            upgradeEnvelopeIfLegacy(seedBytes, wrappedJson, passphrase, seedStore, cryptoBridge, reason)
             val buffer = SecureSeedBuffer(seedBytes)
             inMemorySeed?.wipe()
             inMemorySeed = buffer
@@ -198,5 +200,26 @@ class EnclaveSessionManager(
         val elapsedSeconds = (System.currentTimeMillis() - lastUnlocked) / 1000.0
         val maxAllowedSeconds = if (graceWindow == GraceWindowDuration.IMMEDIATE) 1.0 else graceWindow.seconds.toDouble()
         return elapsedSeconds in 0.0..maxAllowedSeconds
+    }
+
+    private suspend fun upgradeEnvelopeIfLegacy(
+        seedBytes: ByteArray,
+        wrappedJson: String,
+        passphrase: String,
+        seedStore: SeedStore,
+        cryptoBridge: DidRustBridge,
+        reason: String
+    ) {
+        try {
+            val isLegacyV1 = wrappedJson.contains("\"ver\": 1") ||
+                    wrappedJson.contains("\"ver\":1") ||
+                    (!wrappedJson.contains("\"ver\": 2") && !wrappedJson.contains("\"ver\":2"))
+            if (isLegacyV1) {
+                val upgradedJson = cryptoBridge.wrapSeedWithPassphrase(seedBytes, passphrase)
+                seedStore.storeWrappedPayload(upgradedJson, reason)
+            }
+        } catch (_: Throwable) {
+            // Non-fatal if upgrade fails; seedBytes is still safely unwrapped
+        }
     }
 }

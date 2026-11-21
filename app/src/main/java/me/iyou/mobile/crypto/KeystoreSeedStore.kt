@@ -118,6 +118,11 @@ class KeystoreSeedStore(
         }
     }
 
+    override suspend fun storeWrappedPayload(wrappedJson: String, promptReason: String) = withContext(Dispatchers.IO) {
+        wrappedPayloadFile.parentFile?.mkdirs()
+        wrappedPayloadFile.writeText(wrappedJson)
+    }
+
     override suspend fun deleteSeed() = withContext(Dispatchers.IO) {
         if (encryptedBlobFile.exists()) {
             encryptedBlobFile.delete()

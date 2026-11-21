@@ -16,6 +16,7 @@ interface SeedStore {
     }
     suspend fun loadSeed(promptReason: String = "Unlock iyou Sovereign Pocket Enclave"): SecureSeedBuffer?
     suspend fun loadWrappedPayload(promptReason: String = "Unlock iyou Sovereign Pocket Enclave"): String? = null
+    suspend fun storeWrappedPayload(wrappedJson: String, promptReason: String = "Update wrapped seed payload") {}
     suspend fun deleteSeed()
     suspend fun hasSeed(): Boolean
     suspend fun hasStoredSeed(): Boolean = hasSeed()
@@ -50,6 +51,10 @@ class InMemorySeedStore : SeedStore {
 
     override suspend fun loadWrappedPayload(promptReason: String): String? {
         return wrappedPayload
+    }
+
+    override suspend fun storeWrappedPayload(wrappedJson: String, promptReason: String) {
+        wrappedPayload = wrappedJson
     }
 
     override suspend fun deleteSeed() {

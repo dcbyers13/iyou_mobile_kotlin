@@ -542,12 +542,16 @@ class EnclaveStore(
             )
         } else {
             val cachedPersonas = personaCacheStore.loadCachedPersonas()
+            val hasDependentLeaf = cachedPersonas.any { it.isDependentLeaf }
             val active = cachedPersonas.firstOrNull { it.isPublicPersona }
                 ?: cachedPersonas.firstOrNull { !it.isRootAnchor }
                 ?: Persona(level = 1, index = 1, didKey = "did:key:z6MkuLockedPlaceholder", label = "Public Persona")
 
             _state.value = _state.value.copy(
                 status = EnclaveStatus.Locked,
+                isDependentLeaf = if (hasDependentLeaf) true else _state.value.isDependentLeaf,
+                hasBackedUpVault = if (hasDependentLeaf) true else _state.value.hasBackedUpVault,
+                isUnbackedBannerDismissed = if (hasDependentLeaf) true else _state.value.isUnbackedBannerDismissed,
                 availablePersonas = cachedPersonas,
                 activePersona = active,
                 unlockMode = mode,
@@ -649,7 +653,9 @@ class EnclaveStore(
             level = 1,
             index = 1,
             didKey = bundle.did,
-            label = bundle.petname
+            label = bundle.petname,
+            isDependentLeaf = true,
+            nostrPubkeyHex = bundle.nostrPubkeyHex
         )
 
         personaCacheStore.saveCachedPersonas(listOf(leafPersona))

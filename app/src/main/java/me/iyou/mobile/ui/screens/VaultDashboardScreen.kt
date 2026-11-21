@@ -97,7 +97,8 @@ fun VaultDashboardScreen(
                     DashboardHeader(
                         state = state,
                         onProbeRelay = onProbeRelay,
-                        onSettingsClick = { activeDetailTab = DetailPaneTab.SETTINGS }
+                        onSettingsClick = { activeDetailTab = DetailPaneTab.SETTINGS },
+                        onLockClick = onLockClick
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -128,85 +129,13 @@ fun VaultDashboardScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Action Buttons Grid
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = onScanClick,
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics { contentDescription = "Scan QR code with camera" },
-                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Scan QR", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-
-                        Button(
-                            onClick = { activeDetailTab = DetailPaneTab.MY_QR },
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics { contentDescription = "View My Contact QR code" },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (activeDetailTab == DetailPaneTab.MY_QR) PrimaryBlue.copy(alpha = 0.2f) else SurfaceDark
-                            ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryBlue),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.QrCode, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("My QR", color = TextSlate100, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { activeDetailTab = DetailPaneTab.CONTACTS },
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics { contentDescription = "View Sovereign Peer Contacts (${contacts.size})" },
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = if (activeDetailTab == DetailPaneTab.CONTACTS) PrimaryBlue else TextSlate100
-                            ),
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (activeDetailTab == DetailPaneTab.CONTACTS) PrimaryBlue else BorderDark
-                            ),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.People, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Contacts", fontSize = 12.sp)
-                        }
-
-                        OutlinedButton(
-                            onClick = { activeDetailTab = DetailPaneTab.SHARE_CARD },
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics { contentDescription = "Share Identity Card" },
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = if (activeDetailTab == DetailPaneTab.SHARE_CARD) PrimaryBlue else TextSlate100
-                            ),
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (activeDetailTab == DetailPaneTab.SHARE_CARD) PrimaryBlue else BorderDark
-                            ),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Share Card", fontSize = 12.sp)
-                        }
-                    }
+                    // Primary 4-Button Quick Action Bar (OMNI-ENCLAVE-UI-V1 §3.3)
+                    EnclaveQuickActionBar(
+                        onScanClick = onScanClick,
+                        onMyQrClick = { activeDetailTab = DetailPaneTab.MY_QR },
+                        onPairClick = { activeDetailTab = DetailPaneTab.DESKTOP_PAIRING },
+                        onContactsClick = { activeDetailTab = DetailPaneTab.CONTACTS }
+                    )
 
                     Spacer(modifier = Modifier.height(20.dp))
 
@@ -360,7 +289,8 @@ fun VaultDashboardScreen(
                 DashboardHeader(
                     state = state,
                     onProbeRelay = onProbeRelay,
-                    onSettingsClick = onSettingsClick
+                    onSettingsClick = onSettingsClick,
+                    onLockClick = onLockClick
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -385,6 +315,7 @@ fun VaultDashboardScreen(
                         isUnlocked = state.isUnlocked,
                         onScanClick = onScanClick,
                         onMyQrClick = onMyQrClick,
+                        onPairClick = onPairClick,
                         onContactsClick = onContactsClick
                     )
                 } else {
@@ -398,66 +329,13 @@ fun VaultDashboardScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Compact Phone Action Bar: Scan QR & My QR side by side
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = onScanClick,
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics { contentDescription = "Scan QR code" },
-                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Scan QR", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-
-                        Button(
-                            onClick = onMyQrClick,
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics { contentDescription = "Show My Contact QR" },
-                            colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryBlue),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.QrCode, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("My QR", color = TextSlate100, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-
-                        OutlinedButton(
-                            onClick = onContactsClick,
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics { contentDescription = "Contacts" },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSlate100),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.People, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Contacts", fontSize = 12.sp)
-                        }
-
-                        OutlinedButton(
-                            onClick = onPairClick,
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics { contentDescription = "Pair with desktop" },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSlate100),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Pair", fontSize = 12.sp)
-                        }
-                    }
+                    // Primary 4-Button Quick Action Bar (OMNI-ENCLAVE-UI-V1 §3.3)
+                    EnclaveQuickActionBar(
+                        onScanClick = onScanClick,
+                        onMyQrClick = onMyQrClick,
+                        onPairClick = onPairClick,
+                        onContactsClick = onContactsClick
+                    )
 
                     Spacer(modifier = Modifier.height(24.dp))
 
@@ -547,8 +425,21 @@ fun VaultDashboardScreen(
 fun DashboardHeader(
     state: EnclaveViewState,
     onProbeRelay: () -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    onLockClick: () -> Unit
 ) {
+    val remainingMinutes = when (state.graceWindow) {
+        GraceWindowDuration.IMMEDIATE -> "0"
+        GraceWindowDuration.FIVE_MINUTES -> "5"
+        GraceWindowDuration.FIFTEEN_MINUTES -> "15"
+    }
+
+    val (pulseColor, pulseLabel) = when {
+        state.isUnlocked -> Color(0xFF10B981) to if (state.graceWindow == GraceWindowDuration.IMMEDIATE) "Unlocked · Immediate" else "Unlocked · ${remainingMinutes}m left"
+        state.error != null -> Color(0xFFEF4444) to "Hardware Isolated"
+        else -> Color(0xFFF59E0B) to "Enclave Locked"
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -567,24 +458,64 @@ fun DashboardHeader(
             Spacer(modifier = Modifier.width(10.dp))
             Column {
                 Text("iyou_", color = TextSlate100, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    text = if (state.isUnlocked) "Hardware Enclave Active" else "Hardware Enclave Locked",
-                    color = if (state.isUnlocked) EmeraldGreen else RoseRed,
-                    fontSize = 12.sp
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(pulseColor)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = pulseLabel,
+                        color = pulseColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RelayLatencyPill(status = state.relayStatus, onClick = onProbeRelay)
+
+            if (state.isUnlocked) {
+                Button(
+                    onClick = onLockClick,
+                    modifier = Modifier
+                        .height(36.dp)
+                        .semantics { contentDescription = "Lock Enclave Now" },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444).copy(alpha = 0.15f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.6f)),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = Color(0xFFEF4444),
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        "Lock Now",
+                        color = Color(0xFFEF4444),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
             IconButton(
                 onClick = onSettingsClick,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(SurfaceDark)
+                    .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
                     .semantics { contentDescription = "Enclave Settings" }
             ) {
-                Icon(Icons.Default.Settings, contentDescription = null, tint = TextSlate100)
+                Icon(Icons.Default.Settings, contentDescription = null, tint = TextSlate100, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -987,6 +918,7 @@ fun SimpleModeCard(
     isUnlocked: Boolean,
     onScanClick: () -> Unit,
     onMyQrClick: () -> Unit,
+    onPairClick: () -> Unit,
     onContactsClick: () -> Unit
 ) {
     Card(
@@ -1013,42 +945,98 @@ fun SimpleModeCard(
 
     Spacer(modifier = Modifier.height(18.dp))
 
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Button(
-            onClick = onScanClick,
-            modifier = Modifier.weight(1f).height(54.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Scan to Sign", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
+    // Primary 4-Button Quick Action Bar (OMNI-ENCLAVE-UI-V1 §3.3)
+    EnclaveQuickActionBar(
+        onScanClick = onScanClick,
+        onMyQrClick = onMyQrClick,
+        onPairClick = onPairClick,
+        onContactsClick = onContactsClick
+    )
+}
 
-        Button(
-            onClick = onMyQrClick,
-            modifier = Modifier.weight(1f).height(54.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = SurfaceCard),
-            border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryBlue),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Icon(Icons.Default.QrCode, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(20.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("My QR", color = TextSlate100, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-
-    Spacer(modifier = Modifier.height(12.dp))
-
-    OutlinedButton(
-        onClick = onContactsClick,
-        modifier = Modifier.fillMaxWidth().height(48.dp),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSlate100),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
-        shape = RoundedCornerShape(12.dp)
+@Composable
+fun EnclaveQuickActionBar(
+    onScanClick: () -> Unit,
+    onMyQrClick: () -> Unit,
+    onPairClick: () -> Unit,
+    onContactsClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(Icons.Default.People, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text("Peer Contacts", fontSize = 13.sp)
+        QuickActionButton(
+            icon = Icons.Default.QrCodeScanner,
+            label = "Scan QR",
+            isPrimary = true,
+            onClick = onScanClick,
+            modifier = Modifier.weight(1f)
+        )
+        QuickActionButton(
+            icon = Icons.Default.QrCode,
+            label = "My QR",
+            isPrimary = false,
+            onClick = onMyQrClick,
+            modifier = Modifier.weight(1f)
+        )
+        QuickActionButton(
+            icon = Icons.Default.Devices,
+            label = "Pair Device",
+            isPrimary = false,
+            onClick = onPairClick,
+            modifier = Modifier.weight(1f)
+        )
+        QuickActionButton(
+            icon = Icons.Default.People,
+            label = "Contacts",
+            isPrimary = false,
+            onClick = onContactsClick,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+fun QuickActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isPrimary: Boolean = false,
+    contentDescription: String = label
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier
+            .height(56.dp)
+            .semantics { this.contentDescription = contentDescription },
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (isPrimary) PrimaryBlue else SurfaceDark
+        ),
+        border = if (isPrimary) null else androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(4.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isPrimary) Color.White else PrimaryBlue,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = label,
+                color = TextSlate100,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
