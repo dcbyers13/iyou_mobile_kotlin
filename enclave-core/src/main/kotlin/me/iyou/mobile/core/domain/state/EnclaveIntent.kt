@@ -43,7 +43,10 @@ sealed class EnclaveIntent {
     object LockNow : EnclaveIntent()
     object LockImmediately : EnclaveIntent()
     data class SetGraceWindow(val duration: GraceWindowDuration) : EnclaveIntent()
-    data class SelectPersona(val persona: Persona) : EnclaveIntent()
+    data class SelectPersona(val persona: Persona) : EnclaveIntent() {
+        constructor(personaId: String) : this(Persona(level = 1, index = 1, didKey = personaId, label = ""))
+    }
+    data class SelectPersonaById(val personaId: String) : EnclaveIntent()
     data class HandleScannedUri(val uriString: String) : EnclaveIntent()
     data class ApproveChallenge(val challenge: AuthChallenge, val persona: Persona) : EnclaveIntent()
     object RejectChallenge : EnclaveIntent()

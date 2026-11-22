@@ -93,5 +93,23 @@ class MultiModeUnlockAndSettingsTest {
         store.dispatch(EnclaveIntent.SetGraceWindow(GraceWindowDuration.FIFTEEN_MINUTES))
         s = store.getState()
         assertEquals(GraceWindowDuration.FIFTEEN_MINUTES, s.graceWindow)
+
+        // Verify personas accessor
+        assertEquals(s.availablePersonas, s.personas)
+        val l2Persona = s.personas.first { it.level > 1 || it.index > 1L }
+
+        // Select persona by object
+        store.dispatch(EnclaveIntent.SelectPersona(l2Persona))
+        s = store.getState()
+        assertEquals(l2Persona.id, s.activePersona.id)
+
+        // Select persona by id / didKey string
+        store.dispatch(EnclaveIntent.SelectPersona(l1Key))
+        s = store.getState()
+        assertEquals(l1Key, s.activePersona.id)
+
+        store.dispatch(EnclaveIntent.SelectPersonaById(l2Persona.id))
+        s = store.getState()
+        assertEquals(l2Persona.id, s.activePersona.id)
     }
 }

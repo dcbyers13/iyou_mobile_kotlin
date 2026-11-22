@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,11 +22,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import me.iyou.mobile.core.crypto.PairedVaultManifest
 import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
 import me.iyou.mobile.core.domain.models.PeerContact
@@ -118,24 +125,36 @@ fun VaultDashboardScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                     }
 
-                    // Active Persona Card
-                    ActivePersonaCard(
-                        persona = state.activePersona,
-                        isUnlocked = state.isUnlocked,
-                        unlockMode = state.unlockMode,
-                        onLockClick = onLockClick,
-                        onUnlockClick = onUnlockClick
-                    )
+                    if (state.isSimpleMode) {
+                        SimpleModeCard(
+                            state = state,
+                            onScanClick = onScanClick,
+                            onMyQrClick = { activeDetailTab = DetailPaneTab.MY_QR },
+                            onPairClick = { activeDetailTab = DetailPaneTab.DESKTOP_PAIRING },
+                            onContactsClick = { activeDetailTab = DetailPaneTab.CONTACTS },
+                            onSelectPersona = onSelectPersona,
+                            onIntent = onIntent
+                        )
+                    } else {
+                        // Active Persona Card
+                        ActivePersonaCard(
+                            persona = state.activePersona,
+                            isUnlocked = state.isUnlocked,
+                            unlockMode = state.unlockMode,
+                            onLockClick = onLockClick,
+                            onUnlockClick = onUnlockClick
+                        )
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
 
-                    // Primary 4-Button Quick Action Bar (OMNI-ENCLAVE-UI-V1 §3.3)
-                    EnclaveQuickActionBar(
-                        onScanClick = onScanClick,
-                        onMyQrClick = { activeDetailTab = DetailPaneTab.MY_QR },
-                        onPairClick = { activeDetailTab = DetailPaneTab.DESKTOP_PAIRING },
-                        onContactsClick = { activeDetailTab = DetailPaneTab.CONTACTS }
-                    )
+                        // Primary 4-Button Quick Action Bar (OMNI-ENCLAVE-UI-V1 §3.3)
+                        EnclaveQuickActionBar(
+                            onScanClick = onScanClick,
+                            onMyQrClick = { activeDetailTab = DetailPaneTab.MY_QR },
+                            onPairClick = { activeDetailTab = DetailPaneTab.DESKTOP_PAIRING },
+                            onContactsClick = { activeDetailTab = DetailPaneTab.CONTACTS }
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(20.dp))
 
@@ -311,12 +330,13 @@ fun VaultDashboardScreen(
 
                 if (state.isSimpleMode) {
                     SimpleModeCard(
-                        persona = state.activePersona,
-                        isUnlocked = state.isUnlocked,
+                        state = state,
                         onScanClick = onScanClick,
                         onMyQrClick = onMyQrClick,
                         onPairClick = onPairClick,
-                        onContactsClick = onContactsClick
+                        onContactsClick = onContactsClick,
+                        onSelectPersona = onSelectPersona,
+                        onIntent = onIntent
                     )
                 } else {
                     ActivePersonaCard(
@@ -914,32 +934,198 @@ fun InlineDesktopPairingPane(
 
 @Composable
 fun SimpleModeCard(
-    persona: Persona,
-    isUnlocked: Boolean,
+    state: EnclaveViewState,
     onScanClick: () -> Unit,
     onMyQrClick: () -> Unit,
     onPairClick: () -> Unit,
-    onContactsClick: () -> Unit
+    onContactsClick: () -> Unit,
+    onSelectPersona: (Persona) -> Unit = {},
+    onIntent: (EnclaveIntent) -> Unit = {}
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-        shape = RoundedCornerShape(16.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
-    ) {
-        Column(
-            modifier = Modifier.padding(24.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(Icons.Default.AccountCircle, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(64.dp))
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(persona.label, color = TextSlate100, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = if (isUnlocked) "Hardware Enclave Unlocked" else "Hardware Enclave Locked",
-                color = if (isUnlocked) EmeraldGreen else RoseRed,
-                fontSize = 13.sp
-            )
+    val signablePersonas = remember(state.availablePersonas, state.activePersona) {
+        val filtered = (state.personas.ifEmpty { state.availablePersonas }).filter { !it.isRootAnchor }
+        if (filtered.isEmpty()) listOf(state.activePersona) else filtered
+    }
+
+    val initialPage = remember(signablePersonas, state.activePersona) {
+        val idx = signablePersonas.indexOfFirst { it.id == state.activePersona.id }
+        if (idx >= 0) idx else 0
+    }
+
+    val pagerState = rememberPagerState(initialPage = initialPage) {
+        signablePersonas.size
+    }
+
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+
+    // Sync pager swipe (settledPage) to active persona selection with subtle haptic feedback
+    LaunchedEffect(pagerState.settledPage) {
+        if (pagerState.settledPage in signablePersonas.indices) {
+            val selected = signablePersonas[pagerState.settledPage]
+            if (selected.id != state.activePersona.id) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onSelectPersona(selected)
+                onIntent(EnclaveIntent.SelectPersona(selected))
+            }
+        }
+    }
+
+    // Sync external active persona changes to pager position
+    LaunchedEffect(state.activePersona.id, signablePersonas) {
+        val targetIndex = signablePersonas.indexOfFirst { it.id == state.activePersona.id }
+        if (targetIndex >= 0 && targetIndex != pagerState.currentPage) {
+            pagerState.animateScrollToPage(targetIndex)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth()
+        ) { page ->
+            val persona = signablePersonas[page]
+            val isSelected = persona.id == state.activePersona.id
+            val tierText = if (persona.level == 1 || persona.index == 1L) {
+                "Main Identity (L1)"
+            } else {
+                "Contextual Profile (L${if (persona.level > 0) persona.level else persona.index})"
+            }
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
+                    .semantics {
+                        contentDescription = "${persona.label}, $tierText, ${if (isSelected) "Active Signer" else "Inactive"}"
+                        if (signablePersonas.size > 1) {
+                            customActions = listOf(
+                                CustomAccessibilityAction("Next identity") {
+                                    val nextIndex = (pagerState.currentPage + 1) % signablePersonas.size
+                                    coroutineScope.launch { pagerState.animateScrollToPage(nextIndex) }
+                                    true
+                                },
+                                CustomAccessibilityAction("Previous identity") {
+                                    val prevIndex = (pagerState.currentPage - 1 + signablePersonas.size) % signablePersonas.size
+                                    coroutineScope.launch { pagerState.animateScrollToPage(prevIndex) }
+                                    true
+                                }
+                            )
+                        }
+                    },
+                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+                shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (isSelected) PrimaryBlue.copy(alpha = 0.5f) else BorderDark
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .padding(24.dp)
+                        .fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSelected) PrimaryBlue.copy(alpha = 0.15f) else SurfaceDark)
+                            .border(1.dp, if (isSelected) PrimaryBlue.copy(alpha = 0.4f) else BorderDark, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = tierText,
+                            color = if (isSelected) PrimaryBlue else TextSlate400,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Icon(
+                        imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.AccountCircle,
+                        contentDescription = null,
+                        tint = if (isSelected) PrimaryBlue else TextSlate400,
+                        modifier = Modifier.size(60.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Text(
+                        text = persona.label,
+                        color = TextSlate100,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Text(
+                        text = if (state.isUnlocked) "Hardware Enclave Unlocked" else "Hardware Enclave Locked",
+                        color = if (state.isUnlocked) EmeraldGreen else RoseRed,
+                        fontSize = 13.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    if (isSelected) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(EmeraldGreen)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Active Signer",
+                                color = EmeraldGreen,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Swipe to Activate",
+                            color = TextSlate400,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // Minimal high-contrast page indicator dots (0xFFFFFFFF active, 0xFF334155 inactive)
+        if (signablePersonas.size > 1) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    signablePersonas.forEachIndexed { index, _ ->
+                        val isActive = index == pagerState.currentPage
+                        Box(
+                            modifier = Modifier
+                                .size(if (isActive) 8.dp else 6.dp)
+                                .clip(CircleShape)
+                                .background(if (isActive) Color(0xFFFFFFFF) else Color(0xFF334155))
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Swipe card to switch identity",
+                    color = TextSlate400,
+                    fontSize = 11.sp
+                )
+            }
         }
     }
 
@@ -947,6 +1133,29 @@ fun SimpleModeCard(
 
     // Primary 4-Button Quick Action Bar (OMNI-ENCLAVE-UI-V1 §3.3)
     EnclaveQuickActionBar(
+        onScanClick = onScanClick,
+        onMyQrClick = onMyQrClick,
+        onPairClick = onPairClick,
+        onContactsClick = onContactsClick
+    )
+}
+
+@Composable
+fun SimpleModeCard(
+    persona: Persona,
+    isUnlocked: Boolean,
+    onScanClick: () -> Unit,
+    onMyQrClick: () -> Unit,
+    onPairClick: () -> Unit,
+    onContactsClick: () -> Unit
+) {
+    SimpleModeCard(
+        state = EnclaveViewState(
+            activePersona = persona,
+            availablePersonas = listOf(persona),
+            status = if (isUnlocked) me.iyou.mobile.core.domain.state.EnclaveStatus.Unlocked else me.iyou.mobile.core.domain.state.EnclaveStatus.Locked,
+            isSimpleMode = true
+        ),
         onScanClick = onScanClick,
         onMyQrClick = onMyQrClick,
         onPairClick = onPairClick,

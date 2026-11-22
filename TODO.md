@@ -138,3 +138,13 @@
   - [x] Updated `PersonaCacheStore` to serialize `persona_cache.json` under `cached_personas` envelope with `is_dependent_leaf` boolean flag.
   - [x] Cold-boot hydration restores `isDependentLeaf` posture from cache without unsealing root seed.
   - [x] Tested in `MultiPersonaAndBackupTest`.
+
+---
+
+## Milestone 8: Horizontal Persona Swipe in Simple Mode (COMPLETE)
+- [x] **HorizontalPager Integration in Simple Mode (`SimpleModeCard`):**
+  - [x] Replaced static persona card with Compose `HorizontalPager` over `state.personas` (all signable `Level 1` and `Level 2+` personas, strictly excluding `Level 0` / `derivationIndex == 0`).
+  - [x] Two-way synchronization: `pagerState.settledPage` dispatches `EnclaveIntent.SelectPersona` with subtle `LocalHapticFeedback` on swipe, and external selection changes trigger `pagerState.animateScrollToPage`.
+  - [x] Minimal high-contrast page indicator dots (`0xFFFFFFFF` active, `0xFF334155` inactive) rendered when `signablePersonas.size > 1` alongside `"Swipe card to switch identity"` caption.
+  - [x] TalkBack accessibility support with `CustomAccessibilityAction` ("Next identity" and "Previous identity").
+  - [x] Parity with `iyou_mobile_swift`'s `TabView` simple mode implementation.

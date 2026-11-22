@@ -402,10 +402,25 @@ class EnclaveStore(
                 )
             }
             is EnclaveIntent.SelectPersona -> {
-                if (intent.persona.isRootAnchor) {
+                val target = if (intent.persona.label.isEmpty()) {
+                    _state.value.availablePersonas.firstOrNull { it.id == intent.persona.id || it.didKey == intent.persona.didKey } ?: intent.persona
+                } else {
+                    intent.persona
+                }
+                if (target.isRootAnchor) {
                     _state.value = _state.value.copy(error = EnclaveError.RootAnchorRestricted)
                 } else {
-                    _state.value = _state.value.copy(activePersona = intent.persona)
+                    _state.value = _state.value.copy(activePersona = target)
+                }
+            }
+            is EnclaveIntent.SelectPersonaById -> {
+                val target = _state.value.availablePersonas.firstOrNull { it.id == intent.personaId || it.didKey == intent.personaId }
+                if (target != null) {
+                    if (target.isRootAnchor) {
+                        _state.value = _state.value.copy(error = EnclaveError.RootAnchorRestricted)
+                    } else {
+                        _state.value = _state.value.copy(activePersona = target)
+                    }
                 }
             }
             is EnclaveIntent.HandleScannedUri -> {

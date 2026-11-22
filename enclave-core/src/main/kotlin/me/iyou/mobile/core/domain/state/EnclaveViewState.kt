@@ -38,6 +38,9 @@ data class EnclaveViewState(
     val isUnbackedBannerDismissed: Boolean = false,
     val pendingDependentBundle: DependentProvisioningBundle? = null
 ) {
+    val personas: List<Persona>
+        get() = availablePersonas
+
     val isUnlocked: Boolean
         get() = status is EnclaveStatus.Unlocked
 }
