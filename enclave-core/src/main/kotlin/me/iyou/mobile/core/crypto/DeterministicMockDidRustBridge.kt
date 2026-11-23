@@ -308,4 +308,18 @@ class DeterministicMockDidRustBridge : DidRustBridge {
         val escapedContent = content.replace("\"", "\\\"")
         return """{"id":"mock_kill_event_id","pubkey":"mock_pubkey","created_at":$nowSecs,"kind":24133,"tags":$tagsJson,"content":"$escapedContent","sig":"mock_kill_sig"}"""
     }
+
+    override fun buildDeviceUnpairEvent(
+        rootSeed: SecureSeedBuffer,
+        deviceDid: String
+    ): String {
+        if (!rootSeed.isValid) {
+            throw EnclaveError.SessionLocked
+        }
+        val now = System.currentTimeMillis() / 1000
+        val contentJson = """{"action":"unpair_device","device_did":"$deviceDid","unpaired_at":$now}"""
+        val escapedContent = contentJson.replace("\"", "\\\"")
+        val idPrefix = UUID.randomUUID().toString().replace("-", "").take(16)
+        return """{"id":"unpair_$idPrefix","pubkey":"$deviceDid","created_at":$now,"kind":24133,"tags":[["t","iyou-device-unpair"],["d","$deviceDid"]],"content":"$escapedContent","sig":"sig_unpair_$now"}"""
+    }
 }

@@ -247,19 +247,79 @@ fun VaultDashboardScreen(
 
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    // Panic Lock
-                    Button(
-                        onClick = onPanicLock,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics { contentDescription = "Panic Lock: purge all volatile root seed buffers from memory" },
-                        colors = ButtonDefaults.buttonColors(containerColor = RoseRed.copy(alpha = 0.15f)),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, RoseRed.copy(alpha = 0.4f)),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Default.Bolt, contentDescription = null, tint = RoseRed, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Panic Lock (Purge Memory)", color = RoseRed, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    // Bottom Action Gate: Panic Lock when Unlocked vs. Unlock Enclave / Step-Up Badge when Locked
+                    if (state.isUnlocked) {
+                        Button(
+                            onClick = onPanicLock,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentDescription = "Panic Lock: purge all volatile root seed buffers from memory" },
+                            colors = ButtonDefaults.buttonColors(containerColor = RoseRed.copy(alpha = 0.15f)),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, RoseRed.copy(alpha = 0.4f)),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Default.Bolt, contentDescription = null, tint = RoseRed, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Panic Lock (Purge Memory)", color = RoseRed, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            if (state.isStepUpLockActive) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = WarningYellow.copy(alpha = 0.15f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.4f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.Default.Shield, contentDescription = null, tint = WarningYellow, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Step-Up Protection Active — Passphrase Required",
+                                            color = WarningYellow,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                            } else if (state.unlockMode == EnclaveUnlockMode.BIOMETRIC_ONLY && state.hasConfiguredPin) {
+                                Button(
+                                    onClick = { onIntent(EnclaveIntent.ElevateStepUpLock) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .semantics { contentDescription = "Step-Up Lock: require PIN on next unlock" },
+                                    colors = ButtonDefaults.buttonColors(containerColor = WarningYellow.copy(alpha = 0.12f)),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.4f)),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(Icons.Default.Shield, contentDescription = null, tint = WarningYellow, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Step-Up Lock (Require PIN)", color = WarningYellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+
+                            Button(
+                                onClick = onUnlockClick,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics { contentDescription = "Unlock Enclave" },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.LockOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Unlock Enclave", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
 
                     // Toast messages
@@ -439,18 +499,79 @@ fun VaultDashboardScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Button(
-                        onClick = onPanicLock,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics { contentDescription = "Panic lock: purge memory" },
-                        colors = ButtonDefaults.buttonColors(containerColor = RoseRed.copy(alpha = 0.15f)),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, RoseRed.copy(alpha = 0.4f)),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Default.Bolt, contentDescription = null, tint = RoseRed, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Panic Lock (Purge Memory)", color = RoseRed, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    // Bottom Action Gate: Panic Lock when Unlocked vs. Unlock Enclave / Step-Up Badge when Locked
+                    if (state.isUnlocked) {
+                        Button(
+                            onClick = onPanicLock,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentDescription = "Panic lock: purge memory" },
+                            colors = ButtonDefaults.buttonColors(containerColor = RoseRed.copy(alpha = 0.15f)),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, RoseRed.copy(alpha = 0.4f)),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Default.Bolt, contentDescription = null, tint = RoseRed, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Panic Lock (Purge Memory)", color = RoseRed, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            if (state.isStepUpLockActive) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = WarningYellow.copy(alpha = 0.15f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.4f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.Default.Shield, contentDescription = null, tint = WarningYellow, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Step-Up Protection Active — Passphrase Required",
+                                            color = WarningYellow,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                            } else if (state.unlockMode == EnclaveUnlockMode.BIOMETRIC_ONLY && state.hasConfiguredPin) {
+                                Button(
+                                    onClick = { onIntent(EnclaveIntent.ElevateStepUpLock) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .semantics { contentDescription = "Step-Up Lock: require PIN on next unlock" },
+                                    colors = ButtonDefaults.buttonColors(containerColor = WarningYellow.copy(alpha = 0.12f)),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.4f)),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(Icons.Default.Shield, contentDescription = null, tint = WarningYellow, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Step-Up Lock (Require PIN)", color = WarningYellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+
+                            Button(
+                                onClick = onUnlockClick,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics { contentDescription = "Unlock Enclave" },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.LockOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Unlock Enclave", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
 

@@ -53,7 +53,9 @@ data class EnclaveViewState(
     val storedCredentials: List<StoredCredential> = emptyList(),
     val isRevokingSessions: Boolean = false,
     val sessionRevokeSuccess: Boolean = false,
-    val syncAppIconToTheme: Boolean = true
+    val syncAppIconToTheme: Boolean = false,
+    val isStepUpLockActive: Boolean = false,
+    val hasConfiguredPin: Boolean = false
 ) {
     val personas: List<Persona>
         get() = availablePersonas

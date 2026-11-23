@@ -76,7 +76,7 @@ fun MainAppScreen(
                     onSettingsClick = { showSettings = true },
                     onLockClick = { onIntent(EnclaveIntent.LockNow) },
                     onUnlockClick = {
-                        if (state.unlockMode == EnclaveUnlockMode.PASSPHRASE_ONLY) {
+                        if (state.unlockMode.requiresPassphrase || (state.isStepUpLockActive && state.hasConfiguredPin)) {
                             showPassphraseUnlock = true
                         } else {
                             onIntent(EnclaveIntent.UnlockWithBiometrics)
@@ -84,7 +84,7 @@ fun MainAppScreen(
                     },
                     onSelectPersona = { persona -> onIntent(EnclaveIntent.SelectPersona(persona)) },
                     onProbeRelay = { onIntent(EnclaveIntent.ProbeRelay) },
-                    onPanicLock = { onIntent(EnclaveIntent.PurgeMemory) },
+                    onPanicLock = { onIntent(EnclaveIntent.PanicLock) },
                     onOpenShareIdentityCard = { showShareIdentityCard = true },
                     onOpenVaultBackup = { showVaultBackup = true },
                     onRevokeContact = onRevokeContact,
@@ -322,7 +322,9 @@ fun MainAppScreen(
         state.pendingPairingUri?.let { uri ->
             DesktopPairingDialog(
                 payloadUri = uri,
+                hasExistingLocalVault = state.status != EnclaveStatus.Uninitialized || state.availablePersonas.any { !it.isRootAnchor },
                 onPair = { pin -> onIntent(EnclaveIntent.PairDesktop(uri, pin)) },
+                onExportBackup = { showVaultBackup = true },
                 onDismiss = { onIntent(EnclaveIntent.DismissPairing) }
             )
         }

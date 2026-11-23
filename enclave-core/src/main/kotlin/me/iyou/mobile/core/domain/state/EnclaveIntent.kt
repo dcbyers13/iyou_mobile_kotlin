@@ -82,4 +82,7 @@ sealed class EnclaveIntent {
     object RejectCredentialPresentation : EnclaveIntent()
     data class RevokeActiveWebSessions(val passphrase: String? = null) : EnclaveIntent()
     object DismissSessionRevokeSuccess : EnclaveIntent()
+    object PanicLock : EnclaveIntent()
+    object ElevateStepUpLock : EnclaveIntent()
+    object UnpairAndWipeCompanion : EnclaveIntent()
 }

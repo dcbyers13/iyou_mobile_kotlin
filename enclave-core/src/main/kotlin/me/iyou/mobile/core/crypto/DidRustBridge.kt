@@ -166,4 +166,8 @@ interface DidRustBridge {
         rootSeed: SecureSeedBuffer,
         derivationIndices: List<Long>
     ): String
+    fun buildDeviceUnpairEvent(
+        rootSeed: SecureSeedBuffer,
+        deviceDid: String
+    ): String
 }

@@ -251,37 +251,128 @@ class MultiModeUnlockAndSettingsTest {
         tempPrefsFile.deleteOnExit()
         val filePrefs = FileEnclavePreferencesStore(tempPrefsFile)
 
-        // Default should be true
-        assertTrue(filePrefs.loadSyncAppIconToTheme())
-
-        // Save false and verify reload
-        filePrefs.saveSyncAppIconToTheme(false)
+        // Default should be false (Classic B&W opt-in default)
         assertFalse(filePrefs.loadSyncAppIconToTheme())
 
+        // Save true and verify reload
+        filePrefs.saveSyncAppIconToTheme(true)
+        assertTrue(filePrefs.loadSyncAppIconToTheme())
+
         val reloadedPrefs = FileEnclavePreferencesStore(tempPrefsFile)
-        assertFalse(reloadedPrefs.loadSyncAppIconToTheme())
+        assertTrue(reloadedPrefs.loadSyncAppIconToTheme())
 
         // 2. EnclaveStore integration
         val prefs = InMemoryEnclavePreferencesStore()
         val store = EnclaveStore(
-            preferencesStore = prefs
+            preferencesStore = prefs,
+            seedStore = InMemorySeedStore()
         )
 
-        // Bootstrap: default syncAppIconToTheme is true
+        // Bootstrap: default syncAppIconToTheme is false
         store.dispatch(EnclaveIntent.Bootstrap)
         var s = store.getState()
-        assertTrue(s.syncAppIconToTheme)
-
-        // Dispatch SetSyncAppIconToTheme(false)
-        store.dispatch(EnclaveIntent.SetSyncAppIconToTheme(false))
-        s = store.getState()
         assertFalse(s.syncAppIconToTheme)
-        assertFalse(prefs.loadSyncAppIconToTheme())
 
         // Dispatch SetSyncAppIconToTheme(true)
         store.dispatch(EnclaveIntent.SetSyncAppIconToTheme(true))
         s = store.getState()
         assertTrue(s.syncAppIconToTheme)
         assertTrue(prefs.loadSyncAppIconToTheme())
+
+        // Dispatch SetSyncAppIconToTheme(false)
+        store.dispatch(EnclaveIntent.SetSyncAppIconToTheme(false))
+        s = store.getState()
+        assertFalse(s.syncAppIconToTheme)
+        assertFalse(prefs.loadSyncAppIconToTheme())
+    }
+
+    @Test
+    fun testStepUpPanicLockAndFailClosedEnforcement() = runBlocking {
+        val seedStore = InMemorySeedStore()
+        val prefs = InMemoryEnclavePreferencesStore()
+        val bridge = DeterministicMockDidRustBridge()
+        val auth = MockBiometricAuthenticator()
+
+        val store = EnclaveStore(
+            seedStore = seedStore,
+            preferencesStore = prefs,
+            cryptoBridge = bridge,
+            authenticator = auth
+        )
+
+        // 1. Initialize enclave and set PIN unlock mode
+        store.dispatch(EnclaveIntent.CreateNewEnclave)
+        store.dispatch(
+            EnclaveIntent.SetUnlockMode(
+                newMode = EnclaveUnlockMode.BIOMETRIC_PLUS_PASSPHRASE,
+                currentPassphrase = null,
+                newPassphrase = "MasterPassword123"
+            )
+        )
+
+        var s = store.getState()
+        assertTrue(s.isUnlocked)
+        assertTrue(s.hasConfiguredPin)
+        assertFalse(s.isStepUpLockActive)
+
+        // 2. Trigger Panic Lock
+        store.dispatch(EnclaveIntent.PanicLock)
+        s = store.getState()
+        assertFalse(s.isUnlocked)
+        assertTrue(s.isStepUpLockActive)
+        assertEquals("Enclave Locked (Panic Lock Active)", s.statusMessage)
+
+        // 3. Attempt biometric-only unlock -> must fail-closed due to active Step-Up lock
+        store.dispatch(EnclaveIntent.UnlockEnclave)
+        s = store.getState()
+        assertFalse(s.isUnlocked)
+        assertTrue(s.error is EnclaveError.CryptoBridgeFailed)
+        assertTrue((s.error as EnclaveError.CryptoBridgeFailed).message.contains("Step-Up Protection Active"))
+
+        // 4. Passphrase unlock clears Step-Up protection
+        store.dispatch(EnclaveIntent.UnlockWithPassphrase("MasterPassword123"))
+        s = store.getState()
+        assertTrue(s.isUnlocked)
+        assertFalse(s.isStepUpLockActive)
+        assertFalse(prefs.isStepUpLockActive())
+
+        // 5. Elevate Step-Up lock manually
+        store.dispatch(EnclaveIntent.LockNow)
+        store.dispatch(EnclaveIntent.ElevateStepUpLock)
+        s = store.getState()
+        assertTrue(s.isStepUpLockActive)
+        assertTrue(prefs.isStepUpLockActive())
+    }
+
+    @Test
+    fun testSymmetricalCompanionUnpairAndWipe() = runBlocking {
+        val seedStore = InMemorySeedStore()
+        val prefs = InMemoryEnclavePreferencesStore()
+        val bridge = DeterministicMockDidRustBridge()
+        val auth = MockBiometricAuthenticator()
+
+        val store = EnclaveStore(
+            seedStore = seedStore,
+            preferencesStore = prefs,
+            cryptoBridge = bridge,
+            authenticator = auth
+        )
+
+        store.dispatch(EnclaveIntent.CreateNewEnclave)
+        var s = store.getState()
+        assertTrue(s.isUnlocked)
+        assertTrue(seedStore.hasSeed())
+
+        // Trigger Unpair & Wipe Companion
+        store.dispatch(EnclaveIntent.UnpairAndWipeCompanion)
+        s = store.getState()
+
+        // Verify full state reset to uninitialized onboarding state
+        assertEquals(me.iyou.mobile.core.domain.state.EnclaveStatus.Uninitialized, s.status)
+        assertFalse(s.isUnlocked)
+        assertTrue(s.availablePersonas.isEmpty())
+        assertFalse(seedStore.hasSeed())
+        assertFalse(s.isStepUpLockActive)
+        assertEquals("Enclave Unpaired & Wiped", s.statusMessage)
     }
 }

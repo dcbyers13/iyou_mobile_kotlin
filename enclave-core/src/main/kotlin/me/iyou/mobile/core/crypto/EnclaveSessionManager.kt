@@ -21,6 +21,17 @@ class EnclaveSessionManager(
     private var inMemorySeed: SecureSeedBuffer? = null
     private var graceWindow: GraceWindowDuration = defaultGraceWindow
     private var lastUnlockedAtEpochMs: Long? = null
+    private var isStepUpLockActive: Boolean = false
+
+    suspend fun setStepUpLockActive(active: Boolean) = mutex.withLock {
+        isStepUpLockActive = active
+    }
+
+    suspend fun isStepUpActive(): Boolean = mutex.withLock {
+        isStepUpLockActive
+    }
+
+    suspend fun lock() = lockImmediately()
 
     suspend fun setGraceWindow(duration: GraceWindowDuration) = mutex.withLock {
         graceWindow = duration
@@ -56,6 +67,7 @@ class EnclaveSessionManager(
 
         inMemorySeed?.wipe()
         inMemorySeed = seed
+        isStepUpLockActive = false
         lastUnlockedAtEpochMs = System.currentTimeMillis()
     }
 
@@ -81,6 +93,7 @@ class EnclaveSessionManager(
             val buffer = SecureSeedBuffer(seedBytes)
             inMemorySeed?.wipe()
             inMemorySeed = buffer
+            isStepUpLockActive = false
             lastUnlockedAtEpochMs = System.currentTimeMillis()
         } else if (mode == EnclaveUnlockMode.PASSPHRASE_ONLY) {
             val wrappedJson = seedStore.loadWrappedPayload(reason) ?: throw EnclaveError.SeedNotFound
@@ -89,6 +102,7 @@ class EnclaveSessionManager(
             val buffer = SecureSeedBuffer(seedBytes)
             inMemorySeed?.wipe()
             inMemorySeed = buffer
+            isStepUpLockActive = false
             lastUnlockedAtEpochMs = System.currentTimeMillis()
         } else {
             // BIOMETRIC_ONLY
@@ -101,6 +115,7 @@ class EnclaveSessionManager(
             val seed = seedStore.loadSeed(reason) ?: throw EnclaveError.SeedNotFound
             inMemorySeed?.wipe()
             inMemorySeed = seed
+            isStepUpLockActive = false
             lastUnlockedAtEpochMs = System.currentTimeMillis()
         }
     }
@@ -156,6 +171,7 @@ class EnclaveSessionManager(
         seedStore.saveSeed(seed)
         inMemorySeed?.wipe()
         inMemorySeed = seed
+        isStepUpLockActive = false
         lastUnlockedAtEpochMs = System.currentTimeMillis()
     }
 

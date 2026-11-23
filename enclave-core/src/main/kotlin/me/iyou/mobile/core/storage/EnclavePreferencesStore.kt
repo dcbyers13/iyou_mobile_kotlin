@@ -27,8 +27,11 @@ interface EnclavePreferencesStore {
     suspend fun saveBackgroundImageFilename(filename: String?) {}
     suspend fun saveBackgroundImageData(bytes: ByteArray): String? = null
     suspend fun clearBackgroundImage() {}
-    suspend fun isSyncAppIconToTheme(): Boolean = true
+    suspend fun isSyncAppIconToTheme(): Boolean = false
+    suspend fun loadSyncAppIconToTheme(): Boolean = isSyncAppIconToTheme()
     suspend fun saveSyncAppIconToTheme(enabled: Boolean) {}
+    suspend fun isStepUpLockActive(): Boolean = false
+    suspend fun saveStepUpLockActive(active: Boolean) {}
 }
 
 @Serializable
@@ -46,7 +49,9 @@ data class EnclavePreferencesModel(
     @SerialName("background_image_filename")
     val backgroundImageFilename: String? = null,
     @SerialName("sync_app_icon_to_theme")
-    val syncAppIconToTheme: Boolean = true
+    val syncAppIconToTheme: Boolean = false,
+    @SerialName("is_step_up_lock_active")
+    val isStepUpLockActive: Boolean = false
 )
 
 class InMemoryEnclavePreferencesStore(
@@ -56,7 +61,8 @@ class InMemoryEnclavePreferencesStore(
     private var themeMode: EnclaveThemeMode = EnclaveThemeMode.OBSIDIAN_DARK,
     private var accentColor: EnclaveAccentColor = EnclaveAccentColor.VIOLET,
     private var backgroundImageFilename: String? = null,
-    private var syncAppIconToTheme: Boolean = true
+    private var syncAppIconToTheme: Boolean = false,
+    private var stepUpLockActive: Boolean = false
 ) : EnclavePreferencesStore {
     private val mutex = Mutex()
     private val inMemoryWallpaperBytes = mutableMapOf<String, ByteArray>()
@@ -118,6 +124,12 @@ class InMemoryEnclavePreferencesStore(
 
     override suspend fun saveSyncAppIconToTheme(enabled: Boolean) = mutex.withLock {
         syncAppIconToTheme = enabled
+    }
+
+    override suspend fun isStepUpLockActive(): Boolean = mutex.withLock { stepUpLockActive }
+
+    override suspend fun saveStepUpLockActive(active: Boolean) = mutex.withLock {
+        stepUpLockActive = active
     }
 }
 
@@ -221,6 +233,15 @@ class FileEnclavePreferencesStore(
     override suspend fun saveSyncAppIconToTheme(enabled: Boolean) = mutex.withLock {
         val current = loadModel()
         saveModel(current.copy(syncAppIconToTheme = enabled))
+    }
+
+    override suspend fun isStepUpLockActive(): Boolean = mutex.withLock {
+        loadModel().isStepUpLockActive
+    }
+
+    override suspend fun saveStepUpLockActive(active: Boolean) = mutex.withLock {
+        val current = loadModel()
+        saveModel(current.copy(isStepUpLockActive = active))
     }
 
     private fun loadModel(): EnclavePreferencesModel {

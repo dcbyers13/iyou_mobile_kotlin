@@ -248,4 +248,28 @@
   - [x] Added **"Match App Icon to Accent"** switch in `SettingsScreen.kt` under Appearance & Personalization.
 - [x] **Verification & Unit Tests:**
   - [x] `testSyncAppIconToThemePreferencesAndIntent` in `MultiModeUnlockAndSettingsTest.kt` verifying preferences persistence and MVI intent dispatching.
+
+---
+
+## Milestone 14: 7-Icon Opt-In Switch, Step-Up Panic Lock & §5.5 Safeguards (COMPLETE)
+- [x] **Classic B&W Default Icon + Full 6-Color Launcher Icons (`AndroidManifest.xml`, `LauncherIconManager.kt`, `EnclavePreferencesStore.kt`):**
+  - [x] Restored classic monochrome black-and-white yin-yang triskelion `ic_launcher` as default enabled launcher component via 7th `<activity-alias>` (`.MainActivityClassic`).
+  - [x] Added 6 color-graded launcher variants (`.MainActivityViolet` with `@mipmap/ic_launcher_violet`, `.MainActivityIndigo`, `.MainActivityEmerald`, `.MainActivityTeal`, `.MainActivityAmber`, `.MainActivityRose`), all initially disabled (`android:enabled="false"`).
+  - [x] Changed `syncAppIconToTheme` default to `false` in `EnclavePreferencesStore` and `EnclaveViewState`. When toggled ON in `SettingsScreen.kt`, active accent color enables matching color variant; when toggled OFF, restores `.MainActivityClassic`.
+  - [x] Updated `LauncherIconManager.kt` with `CLASSIC_ALIAS` and 7-alias switching logic.
+- [x] **Context-Aware Bottom Action & Step-Up Panic Lock (`EnclaveStore.kt`, `VaultDashboardScreen.kt`, `EnclaveSessionManager.kt`):**
+  - [x] Added persisted `isStepUpLockActive: Boolean` (default `false`) and `hasConfiguredPin: Boolean` to `EnclavePreferencesStore`, `EnclaveViewState`, and `EnclaveStore`.
+  - [x] When Unlocked: Tapping **Panic Lock** zeroizes volatile seed buffer, locks enclave, and activates `isStepUpLockActive = true` (requiring passphrase/PIN verification on next unlock when a passphrase/PIN is configured).
+  - [x] When Locked: Replaced inactive bottom red button in `VaultDashboardScreen.kt` with interactive **Unlock Enclave** button. Surfaced **"Step-Up Protection Active — Passphrase Required"** amber badge when `isStepUpLockActive == true`, and one-tap **"Step-Up Lock (Require PIN)"** button when locked in `biometric_only` mode with a configured PIN.
+- [x] **`OMNI-ENCLAVE-SPEC-V1` §5.5 Pairing Warnings, Consolidation & Companion Unpair (`:enclave-core` & `:app`):**
+  - [x] **Full Root Seed Custody & Consolidation Gate (`DesktopPairingDialog.kt`):**
+    - [x] Added custody distinction card contrasting `PairingManifestV2` full root seed mirroring against `m/iyou/dependent/<index>` leaf provisioning and `iyouauth://sign` login before ingesting a pairing manifest.
+    - [x] On an already-initialized phone, surfaced **Consolidate with `iyou_home` Enclave** warning with one-tap **"Export `.iyoubackup` First"** button and confirmation checkbox.
+  - [x] **Symmetrical "Unpair & Wipe This Companion" (`SettingsScreen.kt` & `EnclaveStore.kt`):**
+    - [x] Added high-friction safeguard dialog requiring typing `UNPAIR` (case-insensitive) and local PIN/passphrase verification (if configured).
+    - [x] Emitted signed Nostr `kind: 24133` self-revocation event (`["t", "iyou-device-unpair"]`, `["d", device_did]`) broadcast across relays.
+    - [x] Zeroized session memory, wiped Keystore seed, contacts, persona cache, credentials, outbox, and reset back to onboarding (`EnclaveStatus.Uninitialized`).
+- [x] **Verification & Unit Tests:**
+  - [x] Unit tests in `MultiModeUnlockAndSettingsTest.kt` verifying `syncAppIconToTheme` default `false` and toggling, `isStepUpLockActive` activation on `PanicLock`, fail-closed unlock enforcement, and `UnpairAndWipeCompanion` state reset.
+  - [x] Verified all 7 `did_rust_uniffi` Cargo tests pass cleanly.
   - [x] All 7 Rust UniFFI cryptographic test suites passed (`cargo test`).

@@ -399,4 +399,16 @@ class LiveDidRustBridge : DidRustBridge {
             throw EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to build session kill switch event")
         }
     }
+
+    override fun buildDeviceUnpairEvent(
+        rootSeed: SecureSeedBuffer,
+        deviceDid: String
+    ): String {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        val now = System.currentTimeMillis() / 1000
+        val contentJson = """{"action":"unpair_device","device_did":"$deviceDid","unpaired_at":$now}"""
+        val escapedContent = contentJson.replace("\"", "\\\"")
+        val idPrefix = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+        return """{"id":"unpair_$idPrefix","pubkey":"$deviceDid","created_at":$now,"kind":24133,"tags":[["t","iyou-device-unpair"],["d","$deviceDid"]],"content":"$escapedContent","sig":"sig_unpair_$now"}"""
+    }
 }

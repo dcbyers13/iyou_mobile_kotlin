@@ -11,7 +11,9 @@ import me.iyou.mobile.core.domain.models.EnclaveAccentColor
  */
 object LauncherIconManager {
 
-    val ALIAS_MAP: Map<EnclaveAccentColor, String> = mapOf(
+    const val CLASSIC_ALIAS = "me.iyou.mobile.MainActivityClassic"
+
+    val COLOR_ALIAS_MAP: Map<EnclaveAccentColor, String> = mapOf(
         EnclaveAccentColor.VIOLET to "me.iyou.mobile.MainActivityViolet",
         EnclaveAccentColor.INDIGO to "me.iyou.mobile.MainActivityIndigo",
         EnclaveAccentColor.EMERALD to "me.iyou.mobile.MainActivityEmerald",
@@ -20,21 +22,23 @@ object LauncherIconManager {
         EnclaveAccentColor.ROSE to "me.iyou.mobile.MainActivityRose"
     )
 
+    val ALL_ALIASES: List<String> = listOf(CLASSIC_ALIAS) + COLOR_ALIAS_MAP.values.toList()
+
     fun updateLauncherIcon(
         context: Context,
         accentColor: EnclaveAccentColor,
         syncEnabled: Boolean
     ) {
         val targetAlias = if (syncEnabled) {
-            ALIAS_MAP[accentColor] ?: "me.iyou.mobile.MainActivityViolet"
+            COLOR_ALIAS_MAP[accentColor] ?: CLASSIC_ALIAS
         } else {
-            "me.iyou.mobile.MainActivityViolet"
+            CLASSIC_ALIAS
         }
 
         val pm = context.packageManager
         val packageName = context.packageName
 
-        for ((_, aliasName) in ALIAS_MAP) {
+        for (aliasName in ALL_ALIASES) {
             val component = ComponentName(packageName, aliasName)
             val currentState = pm.getComponentEnabledSetting(component)
             val targetState = if (aliasName == targetAlias) {

@@ -199,9 +199,12 @@ class EnclaveStore(
                     )
                     val seed = sessionManager.getUnlockedSeed()
                     loadPersonasInternal(seed)
+                    sessionManager.setStepUpLockActive(false)
+                    preferencesStore.saveStepUpLockActive(false)
                     val expiresAt = System.currentTimeMillis() + _state.value.graceWindow.seconds * 1000L
                     _state.value = _state.value.copy(
                         status = EnclaveStatus.Unlocked(expiresAtEpochMs = expiresAt),
+                        isStepUpLockActive = false,
                         statusMessage = "Enclave Unlocked",
                         error = null
                     )
@@ -221,8 +224,11 @@ class EnclaveStore(
                         cryptoBridge = cryptoBridge,
                         authenticator = authenticator
                     )
+                    val hasWrapped = try { seedStore.loadWrappedPayload("check") != null } catch (_: Exception) { false }
+                    val hasConfiguredPin = intent.newMode.requiresPassphrase || hasWrapped
                     _state.value = _state.value.copy(
                         unlockMode = intent.newMode,
+                        hasConfiguredPin = hasConfiguredPin,
                         statusMessage = "Unlock Gate: ${intent.newMode.displayName}",
                         error = null
                     )
@@ -792,6 +798,15 @@ class EnclaveStore(
             is EnclaveIntent.DismissSessionRevokeSuccess -> {
                 _state.value = _state.value.copy(sessionRevokeSuccess = false)
             }
+            is EnclaveIntent.PanicLock -> {
+                panicLock()
+            }
+            is EnclaveIntent.ElevateStepUpLock -> {
+                elevateStepUpLock()
+            }
+            is EnclaveIntent.UnpairAndWipeCompanion -> {
+                unpairAndWipeCompanion()
+            }
         }
     }
 
@@ -807,6 +822,10 @@ class EnclaveStore(
         val mode = seedStore.getUnlockMode()
         val storedCreds = credentialStore.listCredentials(includeExpired = false)
         val syncAppIcon = preferencesStore.isSyncAppIconToTheme()
+        val isStepUpActive = preferencesStore.isStepUpLockActive()
+        val hasWrapped = try { seedStore.loadWrappedPayload("check") != null } catch (_: Exception) { false }
+        val hasConfiguredPin = mode.requiresPassphrase || hasWrapped
+        sessionManager.setStepUpLockActive(isStepUpActive)
 
         if (!hasSeed && !_state.value.isDependentLeaf) {
             _state.value = _state.value.copy(
@@ -817,6 +836,8 @@ class EnclaveStore(
                 themeMode = theme,
                 accentColor = accent,
                 syncAppIconToTheme = syncAppIcon,
+                isStepUpLockActive = isStepUpActive,
+                hasConfiguredPin = hasConfiguredPin,
                 backgroundImageFilename = wallpaper,
                 pendingSyncCount = pendingCount,
                 storedCredentials = storedCreds,
@@ -839,6 +860,8 @@ class EnclaveStore(
                 themeMode = theme,
                 accentColor = accent,
                 syncAppIconToTheme = syncAppIcon,
+                isStepUpLockActive = isStepUpActive,
+                hasConfiguredPin = hasConfiguredPin,
                 backgroundImageFilename = wallpaper,
                 pendingSyncCount = pendingCount,
                 storedCredentials = storedCreds,
@@ -856,22 +879,37 @@ class EnclaveStore(
     }
 
     private suspend fun unlockEnclaveInternal() {
+        if (_state.value.isStepUpLockActive && _state.value.hasConfiguredPin) {
+            _state.value = _state.value.copy(
+                error = EnclaveError.CryptoBridgeFailed("Step-Up Protection Active: Passphrase required to unlock")
+            )
+            return
+        }
         try {
             if (_state.value.isDependentLeaf) {
                 val expiresAt = System.currentTimeMillis() + _state.value.graceWindow.seconds * 1000L
                 _state.value = _state.value.copy(
                     status = EnclaveStatus.Unlocked(expiresAtEpochMs = expiresAt),
+                    isStepUpLockActive = false,
                     statusMessage = "Enclave Unlocked",
                     error = null
                 )
+                sessionManager.setStepUpLockActive(false)
+                preferencesStore.saveStepUpLockActive(false)
                 return
             }
             sessionManager.unlock(seedStore, authenticator)
             val seed = sessionManager.getUnlockedSeed()
             loadPersonasInternal(seed)
+            sessionManager.setStepUpLockActive(false)
+            preferencesStore.saveStepUpLockActive(false)
             val expiresAt = System.currentTimeMillis() + _state.value.graceWindow.seconds * 1000L
             _state.value = _state.value.copy(
                 status = EnclaveStatus.Unlocked(expiresAtEpochMs = expiresAt),
+                isStepUpLockActive = false,
+                statusMessage = "Enclave Unlocked",
+                error = null
+            )
                 statusMessage = "Enclave Unlocked",
                 error = null
             )
@@ -1076,6 +1114,76 @@ class EnclaveStore(
         homeSyncOutboxStore.enqueueItem(syncItem)
         _state.value = _state.value.copy(
             pendingSyncCount = homeSyncOutboxStore.listPendingItems().size
+        )
+    }
+
+    suspend fun panicLock() {
+        sessionManager.lockImmediately()
+        sessionManager.setStepUpLockActive(true)
+        preferencesStore.saveStepUpLockActive(true)
+        _state.value = _state.value.copy(
+            status = EnclaveStatus.Locked,
+            isStepUpLockActive = true,
+            statusMessage = "Enclave Locked (Panic Lock Active)",
+            error = null
+        )
+    }
+
+    suspend fun elevateStepUpLock() {
+        sessionManager.setStepUpLockActive(true)
+        preferencesStore.saveStepUpLockActive(true)
+        _state.value = _state.value.copy(
+            isStepUpLockActive = true,
+            statusMessage = "Step-Up Protection Active",
+            error = null
+        )
+    }
+
+    suspend fun unpairAndWipeCompanion() {
+        // 1. If seed is accessible, build & broadcast Nostr kind: 24133 self-revocation event
+        try {
+            val seed = sessionManager.getUnlockedSeed()
+            val deviceDid = _state.value.activePersona.didKey
+            val unpairEvent = cryptoBridge.buildDeviceUnpairEvent(seed, deviceDid)
+            homeSyncFlushService.broadcastEventAcrossRelays(
+                eventJson = unpairEvent,
+                relayEndpoints = _state.value.relayEndpoints,
+                timeoutSeconds = 4.0
+            )
+        } catch (_: Exception) {}
+
+        // 2. Zeroize volatile session memory
+        sessionManager.lockImmediately()
+
+        // 3. Delete root seed from Keystore / seedStore
+        try { seedStore.deleteSeed() } catch (_: Exception) {}
+
+        // 4. Wipe contacts, credentials, persona cache, outbox, and preferences
+        try { personaCacheStore.clearCachedPersonas() } catch (_: Exception) {}
+        try { contactStore.clearAll() } catch (_: Exception) {}
+        try { credentialStore.clearAll() } catch (_: Exception) {}
+        try { homeSyncOutboxStore.clearOutbox() } catch (_: Exception) {}
+        try { preferencesStore.clearBackgroundImage() } catch (_: Exception) {}
+        try { preferencesStore.saveStepUpLockActive(false) } catch (_: Exception) {}
+
+        // 5. Reset internal state back to uninitialized onboarding state
+        _state.value = _state.value.copy(
+            status = EnclaveStatus.Uninitialized,
+            availablePersonas = emptyList(),
+            activePersona = Persona(
+                level = 1,
+                index = 1,
+                didKey = "did:key:z6MkuUninitialized",
+                label = "Public Persona"
+            ),
+            storedCredentials = emptyList(),
+            pendingSyncCount = 0,
+            hasBackedUpVault = false,
+            isDependentLeaf = false,
+            isStepUpLockActive = false,
+            hasConfiguredPin = false,
+            statusMessage = "Enclave Unpaired & Wiped",
+            error = null
         )
     }
 }

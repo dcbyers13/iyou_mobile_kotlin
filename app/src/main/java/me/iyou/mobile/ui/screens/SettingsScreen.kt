@@ -50,6 +50,7 @@ fun SettingsDialog(
     var editingLabelText by remember { mutableStateOf("") }
     var showCredentialsDialog by remember { mutableStateOf(false) }
     var showRevokeConfirmDialog by remember { mutableStateOf(false) }
+    var showUnpairSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val colors = LocalEnclaveColors.current
 
@@ -598,6 +599,41 @@ fun SettingsDialog(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
+                // Detachment Safeguard & Companion Unpair (§5.5.4)
+                Text(
+                    text = "DETACHMENT SAFEGUARD (§5.5.4)",
+                    color = colors.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(
+                    onClick = { showUnpairSheet = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = RoseRed.copy(alpha = 0.15f)),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, RoseRed.copy(alpha = 0.5f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Unpair & Wipe This Companion", color = RoseRed, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("High-friction safeguard: revoke on relays & wipe local data", color = colors.textSecondary, fontSize = 10.sp)
+                        }
+                        Icon(Icons.Default.DeleteForever, contentDescription = null, tint = RoseRed, modifier = Modifier.size(20.dp))
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
                 // Simple Mode Toggle
                 Row(
                     modifier = Modifier
@@ -786,6 +822,122 @@ fun SettingsDialog(
                 containerColor = colors.card,
                 shape = RoundedCornerShape(16.dp)
             )
+        }
+
+        if (showUnpairSheet) {
+            var unpairConfirmationInput by remember { mutableStateOf("") }
+            var unpairPinInput by remember { mutableStateOf("") }
+            val isUnpairDisabled = unpairConfirmationInput.trim().uppercase() != "UNPAIR" ||
+                    (state.unlockMode.requiresPassphrase && unpairPinInput.trim().length < 6)
+
+            Dialog(onDismissRequest = { showUnpairSheet = false }) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = colors.card),
+                    shape = RoundedCornerShape(20.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, RoseRed.copy(alpha = 0.4f))
+                ) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(RoseRed.copy(alpha = 0.15f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = RoseRed, modifier = Modifier.size(20.dp))
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Unpair & Wipe This Companion",
+                                color = colors.textPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = "High-Friction Safeguard (§5.5.4)",
+                            color = RoseRed,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("• Broadcast signed Nostr self-revocation event (kind: 24133)", color = colors.textSecondary, fontSize = 11.sp)
+                            Text("• Zeroize root seed from Android Keystore", color = colors.textSecondary, fontSize = 11.sp)
+                            Text("• Wipe contacts, credentials, persona cache, and outbox", color = colors.textSecondary, fontSize = 11.sp)
+                            Text("• Reset client to fresh onboarding state", color = colors.textSecondary, fontSize = 11.sp)
+                        }
+
+                        if (state.unlockMode.requiresPassphrase) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            OutlinedTextField(
+                                value = unpairPinInput,
+                                onValueChange = { unpairPinInput = it },
+                                label = { Text("Local PIN / Passphrase") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text(
+                            text = "Type UNPAIR to confirm:",
+                            color = colors.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        OutlinedTextField(
+                            value = unpairConfirmationInput,
+                            onValueChange = { unpairConfirmationInput = it.uppercase() },
+                            placeholder = { Text("UNPAIR") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { showUnpairSheet = false },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textSecondary),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, colors.border),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Cancel")
+                            }
+
+                            Button(
+                                onClick = {
+                                    showUnpairSheet = false
+                                    onDismiss()
+                                    onIntent(EnclaveIntent.UnpairAndWipeCompanion)
+                                },
+                                enabled = !isUnpairDisabled,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = RoseRed),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Confirm", color = Color.White)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (state.sessionRevokeSuccess) {

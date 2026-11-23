@@ -133,13 +133,29 @@
         </activity>
 
         <!-- Dynamic Launcher Activity Aliases per OMNI-ENCLAVE-UI-V1 -->
+        <!-- Default Classic Monochrome B&W Launcher Alias -->
         <activity-alias
-            android:name=".MainActivityViolet"
+            android:name=".MainActivityClassic"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 6 Dynamic Color-Graded Launcher Aliases -->
+        <activity-alias
+            android:name=".MainActivityViolet"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_violet"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_violet"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

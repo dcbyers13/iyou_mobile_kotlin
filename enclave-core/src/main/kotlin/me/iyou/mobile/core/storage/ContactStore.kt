@@ -14,6 +14,7 @@ interface ContactStore {
     suspend fun addContact(contact: PeerContact)
     suspend fun removeContact(peerId: String)
     suspend fun revokeContact(peerId: String)
+    suspend fun clearAll()
     suspend fun mutualContacts(): List<PeerContact>
     suspend fun contact(peerId: String): PeerContact?
     suspend fun importContactsJson(jsonString: String): Int
@@ -84,6 +85,11 @@ class FileContactStore(
             contacts[idx] = existing.copy(revokedAt = now, updatedAt = now)
             persist()
         }
+    }
+
+    override suspend fun clearAll() = mutex.withLock {
+        contacts.clear()
+        persist()
     }
 
     override suspend fun importContactsJson(jsonString: String): Int = mutex.withLock {
