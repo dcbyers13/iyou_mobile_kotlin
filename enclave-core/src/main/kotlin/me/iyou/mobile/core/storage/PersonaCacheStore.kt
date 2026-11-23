@@ -37,6 +37,8 @@ data class CachedPersonaItem(
     val didKey: String = "",
     @SerialName("nostr_pubkey_hex")
     val nostrPubkeyHex: String? = null,
+    val handle: String? = null,
+    val nip05: String? = null,
     @SerialName("is_dependent_leaf")
     val isDependentLeaf: Boolean = false,
     @SerialName("active")
@@ -94,6 +96,8 @@ class FilePersonaCacheStore(
                         index = item.derivationIndex,
                         didKey = item.didKey,
                         label = item.name,
+                        handle = item.handle,
+                        nip05 = item.nip05,
                         isDependentLeaf = item.isDependentLeaf,
                         nostrPubkeyHex = item.nostrPubkeyHex,
                         active = item.active
@@ -119,6 +123,8 @@ class FilePersonaCacheStore(
                 CachedPersonaItem(
                     profileId = if (p.isPublicPersona) "default-persona" else "persona-${p.index}",
                     name = p.label,
+                    handle = p.handle,
+                    nip05 = p.nip05,
                     level = p.level,
                     derivationIndex = p.index,
                     didKey = p.didKey,

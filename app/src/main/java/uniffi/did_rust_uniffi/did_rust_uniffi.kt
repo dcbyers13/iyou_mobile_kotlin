@@ -745,6 +745,10 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -763,6 +767,8 @@ internal interface UniffiLib : Library {
     fun uniffi_did_rust_uniffi_fn_func_begin_mobile_pairing(`frameId`: RustBuffer.ByValue,`deviceDid`: RustBuffer.ByValue,`deviceName`: RustBuffer.ByValue,`verificationCode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_build_pairing_relay_event(`frameId`: RustBuffer.ByValue,`mobileX25519PubHex`: RustBuffer.ByValue,`deviceDid`: RustBuffer.ByValue,`deviceName`: RustBuffer.ByValue,`verificationCode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_did_rust_uniffi_fn_func_build_sync_delta_relay_event(`rootSeed`: RustBuffer.ByValue,`deviceDerivationIndex`: Int,`targetHomeDid`: RustBuffer.ByValue,`signedDeltaJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_complete_mobile_pairing(`sessionId`: RustBuffer.ByValue,`desktopX25519PubHex`: RustBuffer.ByValue,`desktopNonceHex`: RustBuffer.ByValue,`deviceDid`: RustBuffer.ByValue,`sealedPayload`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -785,6 +791,8 @@ internal interface UniffiLib : Library {
     fun uniffi_did_rust_uniffi_fn_func_sign_disclosure_card(`rootSeed`: RustBuffer.ByValue,`trustTier`: RustBuffer.ByValue,`disclosedIndices`: RustBuffer.ByValue,`recipientDid`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_sign_oob_challenge_vp(`rootSeed`: RustBuffer.ByValue,`derivationIndex`: Int,`challengeUuid`: RustBuffer.ByValue,`idpOrigin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_did_rust_uniffi_fn_func_sign_sync_delta(`rootSeed`: RustBuffer.ByValue,`deviceDerivationIndex`: Int,`payloadJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_unwrap_seed_with_passphrase(`wrappedJson`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -910,6 +918,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_did_rust_uniffi_checksum_func_build_pairing_relay_event(
     ): Short
+    fun uniffi_did_rust_uniffi_checksum_func_build_sync_delta_relay_event(
+    ): Short
     fun uniffi_did_rust_uniffi_checksum_func_complete_mobile_pairing(
     ): Short
     fun uniffi_did_rust_uniffi_checksum_func_decrypt_pairing_payload(
@@ -931,6 +941,8 @@ internal interface UniffiLib : Library {
     fun uniffi_did_rust_uniffi_checksum_func_sign_disclosure_card(
     ): Short
     fun uniffi_did_rust_uniffi_checksum_func_sign_oob_challenge_vp(
+    ): Short
+    fun uniffi_did_rust_uniffi_checksum_func_sign_sync_delta(
     ): Short
     fun uniffi_did_rust_uniffi_checksum_func_unwrap_seed_with_passphrase(
     ): Short
@@ -961,6 +973,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_did_rust_uniffi_checksum_func_build_pairing_relay_event() != 55244.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_did_rust_uniffi_checksum_func_build_sync_delta_relay_event() != 64718.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_did_rust_uniffi_checksum_func_complete_mobile_pairing() != 15058.toShort()) {
@@ -994,6 +1009,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_did_rust_uniffi_checksum_func_sign_oob_challenge_vp() != 40921.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_did_rust_uniffi_checksum_func_sign_sync_delta() != 41672.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_did_rust_uniffi_checksum_func_unwrap_seed_with_passphrase() != 4729.toShort()) {
@@ -1363,7 +1381,9 @@ data class PairingManifestPersonaFfi (
     var `name`: kotlin.String, 
     var `level`: kotlin.UInt, 
     var `derivationIndex`: kotlin.UInt, 
-    var `active`: kotlin.Boolean
+    var `active`: kotlin.Boolean, 
+    var `handle`: kotlin.String?, 
+    var `nip05`: kotlin.String?
 ) {
     
     companion object
@@ -1380,6 +1400,8 @@ public object FfiConverterTypePairingManifestPersonaFfi: FfiConverterRustBuffer<
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -1388,7 +1410,9 @@ public object FfiConverterTypePairingManifestPersonaFfi: FfiConverterRustBuffer<
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterUInt.allocationSize(value.`level`) +
             FfiConverterUInt.allocationSize(value.`derivationIndex`) +
-            FfiConverterBoolean.allocationSize(value.`active`)
+            FfiConverterBoolean.allocationSize(value.`active`) +
+            FfiConverterOptionalString.allocationSize(value.`handle`) +
+            FfiConverterOptionalString.allocationSize(value.`nip05`)
     )
 
     override fun write(value: PairingManifestPersonaFfi, buf: ByteBuffer) {
@@ -1397,6 +1421,8 @@ public object FfiConverterTypePairingManifestPersonaFfi: FfiConverterRustBuffer<
             FfiConverterUInt.write(value.`level`, buf)
             FfiConverterUInt.write(value.`derivationIndex`, buf)
             FfiConverterBoolean.write(value.`active`, buf)
+            FfiConverterOptionalString.write(value.`handle`, buf)
+            FfiConverterOptionalString.write(value.`nip05`, buf)
     }
 }
 
@@ -1437,6 +1463,42 @@ public object FfiConverterTypeSealedEnvelopeFfi: FfiConverterRustBuffer<SealedEn
             FfiConverterString.write(value.`deviceDid`, buf)
             FfiConverterString.write(value.`ivB64`, buf)
             FfiConverterString.write(value.`ciphertextB64`, buf)
+    }
+}
+
+
+
+data class SignedSyncDeltaFfi (
+    var `deviceDid`: kotlin.String, 
+    var `payloadJson`: kotlin.String, 
+    var `signatureB58`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSignedSyncDeltaFfi: FfiConverterRustBuffer<SignedSyncDeltaFfi> {
+    override fun read(buf: ByteBuffer): SignedSyncDeltaFfi {
+        return SignedSyncDeltaFfi(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SignedSyncDeltaFfi) = (
+            FfiConverterString.allocationSize(value.`deviceDid`) +
+            FfiConverterString.allocationSize(value.`payloadJson`) +
+            FfiConverterString.allocationSize(value.`signatureB58`)
+    )
+
+    override fun write(value: SignedSyncDeltaFfi, buf: ByteBuffer) {
+            FfiConverterString.write(value.`deviceDid`, buf)
+            FfiConverterString.write(value.`payloadJson`, buf)
+            FfiConverterString.write(value.`signatureB58`, buf)
     }
 }
 
@@ -1721,6 +1783,16 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
     }
     
 
+    @Throws(DidFfiException::class) fun `buildSyncDeltaRelayEvent`(`rootSeed`: kotlin.ByteArray, `deviceDerivationIndex`: kotlin.UInt, `targetHomeDid`: kotlin.String, `signedDeltaJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(DidFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_did_rust_uniffi_fn_func_build_sync_delta_relay_event(
+        FfiConverterByteArray.lower(`rootSeed`),FfiConverterUInt.lower(`deviceDerivationIndex`),FfiConverterString.lower(`targetHomeDid`),FfiConverterString.lower(`signedDeltaJson`),_status)
+}
+    )
+    }
+    
+
     @Throws(DidFfiException::class) fun `completeMobilePairing`(`sessionId`: kotlin.String, `desktopX25519PubHex`: kotlin.String, `desktopNonceHex`: kotlin.String, `deviceDid`: kotlin.String, `sealedPayload`: kotlin.String): PairedVaultManifestFfi {
             return FfiConverterTypePairedVaultManifestFfi.lift(
     uniffiRustCallWithError(DidFfiException) { _status ->
@@ -1825,6 +1897,16 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
     uniffiRustCallWithError(DidFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_did_rust_uniffi_fn_func_sign_oob_challenge_vp(
         FfiConverterByteArray.lower(`rootSeed`),FfiConverterUInt.lower(`derivationIndex`),FfiConverterString.lower(`challengeUuid`),FfiConverterString.lower(`idpOrigin`),_status)
+}
+    )
+    }
+    
+
+    @Throws(DidFfiException::class) fun `signSyncDelta`(`rootSeed`: kotlin.ByteArray, `deviceDerivationIndex`: kotlin.UInt, `payloadJson`: kotlin.String): SignedSyncDeltaFfi {
+            return FfiConverterTypeSignedSyncDeltaFfi.lift(
+    uniffiRustCallWithError(DidFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_did_rust_uniffi_fn_func_sign_sync_delta(
+        FfiConverterByteArray.lower(`rootSeed`),FfiConverterUInt.lower(`deviceDerivationIndex`),FfiConverterString.lower(`payloadJson`),_status)
 }
     )
     }

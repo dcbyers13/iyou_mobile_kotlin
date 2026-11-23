@@ -184,3 +184,23 @@
   - [x] Photo picker launcher (`ActivityResultContracts.PickVisualMedia(ImageOnly)`) to set custom background photo, with clear button when set.
 - [x] **Lifecycle Unit Tests:**
   - [x] `testAppearanceAndWallpaperLifecycle` in `MultiModeUnlockAndSettingsTest.kt` verifying defaults, preferences store persistence, file re-hydration, and `EnclaveStore` dispatch lifecycle.
+
+---
+
+## Milestone 11: Outbox Sync Flush & Universal Handles RFC-006 (COMPLETE)
+- [x] **Universal Handle & NIP-05 Metadata (`RFC-006`):**
+  - [x] Extended `Persona`, `PersonaCacheStore` (`CachedPersonaItem`), and `PeerContact` in `:enclave-core` with optional `handle: String?` and `nip05: String?`.
+  - [x] Displayed `@handle` badges on active signer cards (`VaultDashboardScreen.kt`), Simple Mode pager cards, `MyContactQrDialog.kt`, and `ContactsDialog.kt`.
+  - [x] Encoded `&handle=...&nip05=...` query parameters into `iyoucontact://add` QR links across inline panes and modal dialogs.
+  - [x] Updated `DeepLinkRouter.kt` to parse `handle` and `nip05` query parameters from both custom scheme (`iyoucontact://add`) and universal link (`https://chat.iyou.me/`).
+- [x] **Sync Rust UniFFI `sign_sync_delta` & Kotlin Bindings (`rust/did_rust_uniffi/`):**
+  - [x] Mirrored `did_rust_uniffi` (`SignedSyncDeltaFfi`, `sign_sync_delta`, `build_sync_delta_relay_event`, and `PairingManifestPersonaFfi` handle/nip05 fields).
+  - [x] Ran `cargo test` verifying all 5 test suites pass.
+  - [x] Regenerated Kotlin UniFFI bindings in `app/src/main/java/uniffi/did_rust_uniffi/did_rust_uniffi.kt` via `./scripts/build_did_rust_android.sh`.
+- [x] **Outbox Sync Service & Settings UI (`:enclave-core` & `SettingsScreen.kt`):**
+  - [x] Implemented `HomeSyncFlushService.kt` in `:enclave-core` (`DefaultHomeSyncFlushService` and `DeterministicMockHomeSyncFlushService`) signing queued items via `DidRustBridge.signSyncDelta`, building `kind: 24133` Nostr relay events, publishing to `relayEndpoints` (4-second timeout), and clearing delivered items.
+  - [x] Handled offline fallback by constructing `iyouhome://sync?delta=...` payload URIs.
+  - [x] Wired `EnclaveIntent.FlushHomeSyncOutbox`, `EnclaveIntent.GenerateOfflineSyncQr`, and `EnclaveIntent.DismissOfflineSyncQr` in `EnclaveStore.kt`.
+  - [x] Added **Desktop Pairing & Outbox Sync** section in `SettingsScreen.kt` with "Sync Now" and "Offline Sync QR" actions and modal offline delta QR dialog.
+- [x] **Verification & Unit Tests:**
+  - [x] `UniversalHandleAndOutboxSyncTest.kt` verifying RFC-006 handle/nip05 persistence, deep-link router parsing, online outbox flush drain, offline QR generation, and `EnclaveStore` MVI dispatching.

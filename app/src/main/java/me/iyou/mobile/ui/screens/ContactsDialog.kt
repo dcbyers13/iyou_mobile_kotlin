@@ -159,12 +159,27 @@ fun ContactCardItem(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = contact.displayName,
-                    color = TextSlate100,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = contact.displayName,
+                        color = TextSlate100,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    contact.handle?.let { handle ->
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (handle.startsWith("@")) handle else "@$handle",
+                            color = PrimaryBlue,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(PrimaryBlue.copy(alpha = 0.15f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val badgeColor = when (contact.trustLevel) {

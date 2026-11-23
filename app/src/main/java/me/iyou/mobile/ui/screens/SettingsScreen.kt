@@ -34,6 +34,7 @@ import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
 import me.iyou.mobile.core.domain.state.EnclaveIntent
 import me.iyou.mobile.core.domain.state.EnclaveViewState
 import me.iyou.mobile.core.domain.state.GraceWindowDuration
+import me.iyou.mobile.ui.components.QRCodeView
 import me.iyou.mobile.ui.theme.*
 
 @Composable
@@ -330,6 +331,94 @@ fun SettingsDialog(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
+                // Desktop Pairing & Outbox Sync
+                Text(
+                    text = "DESKTOP PAIRING & OUTBOX SYNC",
+                    color = colors.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = colors.card),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Pending Outbox Items",
+                                    color = colors.textPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (state.pendingSyncCount > 0) "${state.pendingSyncCount} delta(s) awaiting iyou_home sync" else "All changes synced to desktop",
+                                    color = if (state.pendingSyncCount > 0) WarningYellow else EmeraldGreen,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Surface(
+                                color = if (state.pendingSyncCount > 0) WarningYellow.copy(alpha = 0.15f) else EmeraldGreen.copy(alpha = 0.15f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = "${state.pendingSyncCount} Queued",
+                                    color = if (state.pendingSyncCount > 0) WarningYellow else EmeraldGreen,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { onIntent(EnclaveIntent.FlushHomeSyncOutbox) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics { contentDescription = "Sync now via Nostr relay" },
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Sync Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+
+                            OutlinedButton(
+                                onClick = { onIntent(EnclaveIntent.GenerateOfflineSyncQr) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics { contentDescription = "Generate offline sync QR payload" },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textPrimary),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, colors.border),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.QrCode, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Offline Sync QR", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
                 // Unlock Mode Selection
                 Text(
                     text = "UNLOCK GATE MODE",
@@ -495,6 +584,49 @@ fun SettingsDialog(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text("Save Label")
+                    }
+                }
+            }
+        }
+
+        if (state.offlineSyncQrPayload != null) {
+            Dialog(onDismissRequest = { onIntent(EnclaveIntent.DismissOfflineSyncQr) }) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = colors.card),
+                    shape = RoundedCornerShape(20.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Offline Sync Delta QR",
+                            color = colors.textPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Scan with Link Mobile Enclave in iyou_home desktop to hydrate offline outbox deltas.",
+                            color = colors.textSecondary,
+                            fontSize = 11.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        QRCodeView(content = state.offlineSyncQrPayload, sizeDp = 220.dp)
+                        Spacer(modifier = Modifier.height(20.dp))
+                        Button(
+                            onClick = { onIntent(EnclaveIntent.DismissOfflineSyncQr) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Done", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

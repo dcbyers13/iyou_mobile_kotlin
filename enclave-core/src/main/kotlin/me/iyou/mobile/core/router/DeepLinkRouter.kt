@@ -31,6 +31,8 @@ data class InboundContactProposal(
     val did: String,
     val nostrPubkeyHex: String? = null,
     val name: String,
+    val handle: String? = null,
+    val nip05: String? = null,
     val level: Int = 1,
     val version: Int = 1,
     val rawUri: String
@@ -233,12 +235,16 @@ class DeepLinkRouter {
             if (did.isNotEmpty()) {
                 val name = queryParams["name"] ?: "Peer"
                 val pubkey = queryParams["pubkey"]
+                val handle = queryParams["handle"]
+                val nip05 = queryParams["nip05"]
                 val level = queryParams["level"]?.toIntOrNull() ?: 1
                 val ver = queryParams["ver"]?.toIntOrNull() ?: 1
                 val proposal = InboundContactProposal(
                     did = did,
                     nostrPubkeyHex = pubkey,
                     name = name,
+                    handle = handle,
+                    nip05 = nip05,
                     level = level,
                     version = ver,
                     rawUri = uriString

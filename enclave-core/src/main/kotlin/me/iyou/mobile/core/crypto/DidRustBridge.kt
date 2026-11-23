@@ -24,6 +24,15 @@ data class SealedEnvelope(
 )
 
 /**
+ * DTO matching UniFFI `SignedSyncDeltaFfi`.
+ */
+data class SignedSyncDelta(
+    val deviceDid: String,
+    val payloadJson: String,
+    val signatureB58: String
+)
+
+/**
  * DTO matching UniFFI `PairingManifestPersonaFfi`.
  */
 data class PairingManifestPersona(
@@ -31,7 +40,9 @@ data class PairingManifestPersona(
     val name: String,
     val level: Long,
     val derivationIndex: Long,
-    val active: Boolean
+    val active: Boolean,
+    val handle: String? = null,
+    val nip05: String? = null
 )
 
 /**
@@ -130,4 +141,15 @@ interface DidRustBridge {
     ): PairedVaultManifest
     fun wrapSeedWithPassphrase(seed: ByteArray, passphrase: String): String
     fun unwrapSeedWithPassphrase(wrappedJson: String, passphrase: String): ByteArray
+    fun signSyncDelta(
+        rootSeed: SecureSeedBuffer,
+        deviceDerivationIndex: Long,
+        payloadJson: String
+    ): SignedSyncDelta
+    fun buildSyncDeltaRelayEvent(
+        rootSeed: SecureSeedBuffer,
+        deviceDerivationIndex: Long,
+        targetHomeDid: String,
+        signedDeltaJson: String
+    ): String
 }

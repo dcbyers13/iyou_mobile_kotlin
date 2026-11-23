@@ -227,4 +227,33 @@ class DeterministicMockDidRustBridge : DidRustBridge {
         }
         return generateRootSeed()
     }
+
+    override fun signSyncDelta(
+        rootSeed: SecureSeedBuffer,
+        deviceDerivationIndex: Long,
+        payloadJson: String
+    ): SignedSyncDelta {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        val seedBytes = rootSeed.copyBytes()
+        val shortHex = seedBytes.take(4).joinToString("") { "%02x".format(it) }
+        val deviceDid = "did:key:z6Mk${shortHex}dev${deviceDerivationIndex}"
+        val sig = "zMockSyncSig" + Base64.getUrlEncoder().withoutPadding().encodeToString(payloadJson.trim().toByteArray())
+        return SignedSyncDelta(
+            deviceDid = deviceDid,
+            payloadJson = payloadJson.trim(),
+            signatureB58 = sig
+        )
+    }
+
+    override fun buildSyncDeltaRelayEvent(
+        rootSeed: SecureSeedBuffer,
+        deviceDerivationIndex: Long,
+        targetHomeDid: String,
+        signedDeltaJson: String
+    ): String {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        val now = System.currentTimeMillis() / 1000
+        val escaped = signedDeltaJson.replace("\"", "\\\"").replace("\n", "")
+        return """{"id":"mock-sync-event-id","pubkey":"mock-pubkey-hex","created_at":$now,"kind":24133,"tags":[["t","iyou-sync-delta"],["p","$targetHomeDid"]],"content":"$escaped","sig":"mock-sig"}"""
+    }
 }

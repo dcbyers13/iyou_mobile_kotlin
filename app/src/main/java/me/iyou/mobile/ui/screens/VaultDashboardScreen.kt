@@ -701,7 +701,10 @@ fun InlineMyContactQrPane(
     val contactUri = remember(currentPersona) {
         val encDid = URLEncoder.encode(currentPersona.didKey, StandardCharsets.UTF_8.name())
         val encName = URLEncoder.encode(currentPersona.label, StandardCharsets.UTF_8.name())
-        "iyoucontact://add?did=$encDid&pubkey=&name=$encName&level=${currentPersona.level}&ver=1"
+        val encPubkey = currentPersona.nostrPubkeyHex?.let { URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
+        val encHandle = currentPersona.handle?.let { "&handle=" + URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
+        val encNip05 = currentPersona.nip05?.let { "&nip05=" + URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
+        "iyoucontact://add?did=$encDid&pubkey=$encPubkey&name=$encName$encHandle$encNip05&level=${currentPersona.level}&ver=1"
     }
 
     var hasCopied by remember { mutableStateOf(false) }
@@ -757,6 +760,20 @@ fun InlineMyContactQrPane(
                 QRCodeView(content = contactUri, sizeDp = 220.dp)
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(currentPersona.label, color = TextSlate100, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                currentPersona.handle?.let { handle ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (handle.startsWith("@")) handle else "@$handle",
+                        color = PrimaryBlue,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(PrimaryBlue.copy(alpha = 0.15f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
                 Text("Level ${currentPersona.level} • Sovereign Public Anchor", color = PrimaryBlue, fontSize = 12.sp)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
@@ -1091,6 +1108,20 @@ fun SimpleModeCard(
                         overflow = TextOverflow.Ellipsis
                     )
 
+                    persona.handle?.let { handle ->
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (handle.startsWith("@")) handle else "@$handle",
+                            color = PrimaryBlue,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(PrimaryBlue.copy(alpha = 0.15f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
@@ -1335,12 +1366,27 @@ fun ActivePersonaCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            Text(
-                text = persona.label,
-                color = colors.textPrimary,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = persona.label,
+                    color = colors.textPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                persona.handle?.let { handle ->
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (handle.startsWith("@")) handle else "@$handle",
+                        color = colors.accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(colors.accent.copy(alpha = 0.15f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
 
             Text(
                 text = "Level ${persona.level} Persona • Index ${persona.index}",

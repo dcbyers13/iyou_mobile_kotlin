@@ -17,6 +17,8 @@ data class Persona(
     val index: Long,
     val didKey: String,
     val label: String,
+    val handle: String? = null,
+    val nip05: String? = null,
     @SerialName("is_dependent_leaf")
     val isDependentLeaf: Boolean = false,
     @SerialName("nostr_pubkey_hex")

@@ -29,6 +29,10 @@ data class PeerContact(
     @SerialName("display_name")
     val displayName: String,
 
+    val handle: String? = null,
+
+    val nip05: String? = null,
+
     @SerialName("trust_level")
     val trustLevel: PeerTrustLevel = PeerTrustLevel.LEVEL1,
 

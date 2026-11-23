@@ -7,6 +7,7 @@ import me.iyou.mobile.core.crypto.PairedVaultManifest
 import me.iyou.mobile.core.crypto.PairingManifestPersona
 import me.iyou.mobile.core.crypto.SealedEnvelope
 import me.iyou.mobile.core.crypto.SecureSeedBuffer
+import me.iyou.mobile.core.crypto.SignedSyncDelta
 import me.iyou.mobile.core.crypto.VerifiedDisclosureCard
 import me.iyou.mobile.core.domain.models.AirlockInvite
 import me.iyou.mobile.core.domain.models.EnclaveError
@@ -288,7 +289,9 @@ class LiveDidRustBridge : DidRustBridge {
                         name = it.name,
                         level = it.level.toLong(),
                         derivationIndex = it.derivationIndex.toLong(),
-                        active = it.active
+                        active = it.active,
+                        handle = it.handle,
+                        nip05 = it.nip05
                     )
                 },
                 contactsJson = ffiManifest.contactsJson
@@ -311,6 +314,47 @@ class LiveDidRustBridge : DidRustBridge {
             uniffi.did_rust_uniffi.unwrapSeedWithPassphrase(wrappedJson, passphrase)
         } catch (e: DidFfiException) {
             throw EnclaveError.PairingDecryptionFailed("Incorrect passphrase or corrupted envelope")
+        }
+    }
+
+    override fun signSyncDelta(
+        rootSeed: SecureSeedBuffer,
+        deviceDerivationIndex: Long,
+        payloadJson: String
+    ): SignedSyncDelta {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        return try {
+            val ffiSigned = uniffi.did_rust_uniffi.signSyncDelta(
+                rootSeed = rootSeed.copyBytes(),
+                deviceDerivationIndex = deviceDerivationIndex.toUInt(),
+                payloadJson = payloadJson
+            )
+            SignedSyncDelta(
+                deviceDid = ffiSigned.deviceDid,
+                payloadJson = ffiSigned.payloadJson,
+                signatureB58 = ffiSigned.signatureB58
+            )
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to sign sync delta")
+        }
+    }
+
+    override fun buildSyncDeltaRelayEvent(
+        rootSeed: SecureSeedBuffer,
+        deviceDerivationIndex: Long,
+        targetHomeDid: String,
+        signedDeltaJson: String
+    ): String {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        return try {
+            uniffi.did_rust_uniffi.buildSyncDeltaRelayEvent(
+                rootSeed = rootSeed.copyBytes(),
+                deviceDerivationIndex = deviceDerivationIndex.toUInt(),
+                targetHomeDid = targetHomeDid,
+                signedDeltaJson = signedDeltaJson
+            )
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to build sync delta relay event")
         }
     }
 }

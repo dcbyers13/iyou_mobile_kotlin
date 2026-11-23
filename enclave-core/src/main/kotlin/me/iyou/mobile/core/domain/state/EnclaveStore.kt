@@ -27,8 +27,10 @@ import me.iyou.mobile.core.domain.usecases.DefaultSignChallengeUseCase
 import me.iyou.mobile.core.domain.usecases.PairDesktopEnclaveUseCase
 import me.iyou.mobile.core.domain.usecases.RedeemInviteUseCase
 import me.iyou.mobile.core.domain.usecases.SignChallengeUseCase
+import me.iyou.mobile.core.network.DefaultHomeSyncFlushService
 import me.iyou.mobile.core.network.DefaultIdpVerifyClient
 import me.iyou.mobile.core.network.DefaultRelayProber
+import me.iyou.mobile.core.network.HomeSyncFlushService
 import me.iyou.mobile.core.network.IdpVerifyClient
 import me.iyou.mobile.core.network.RelayProber
 import me.iyou.mobile.core.router.DeepLinkRouter
@@ -59,6 +61,7 @@ class EnclaveStore(
     val homeSyncOutboxStore: HomeSyncOutboxStore = FileHomeSyncOutboxStore(),
     val relayProber: RelayProber = DefaultRelayProber(),
     val preferencesStore: EnclavePreferencesStore = InMemoryEnclavePreferencesStore(),
+    val homeSyncFlushService: HomeSyncFlushService = DefaultHomeSyncFlushService(homeSyncOutboxStore, cryptoBridge),
     val relayUrl: String = "wss://relay.iyou.me"
 ) {
     val signChallengeUseCase: SignChallengeUseCase = DefaultSignChallengeUseCase(
@@ -261,20 +264,20 @@ class EnclaveStore(
                     )
 
                     val updatedList = _state.value.availablePersonas + newPersona
-                    _state.value = _state.value.copy(
-                        availablePersonas = updatedList,
-                        statusMessage = "Created $finalLabel",
-                        error = null
-                    )
-                    personaCacheStore.saveCachedPersonas(updatedList)
-
-                    // Enqueue sync delta for iyou_home
                     val syncPayload = """{"derivation_index":${newPersona.index},"label":"${newPersona.label}","did":"${newPersona.didKey}","level":${newPersona.level}}"""
                     val syncItem = PendingSyncItem(
                         kind = SyncItemKind.PERSONA_UPDATE,
                         payloadJson = syncPayload
                     )
                     homeSyncOutboxStore.enqueueItem(syncItem)
+
+                    _state.value = _state.value.copy(
+                        availablePersonas = updatedList,
+                        pendingSyncCount = _state.value.pendingSyncCount + 1,
+                        statusMessage = "Created $finalLabel",
+                        error = null
+                    )
+                    personaCacheStore.saveCachedPersonas(updatedList)
                 } catch (e: EnclaveError) {
                     _state.value = _state.value.copy(error = e)
                 } catch (e: Exception) {
@@ -287,12 +290,14 @@ class EnclaveStore(
                     val newContact = PeerContact(
                         peerId = proposal.did,
                         displayName = proposal.name,
+                        handle = proposal.handle,
+                        nip05 = proposal.nip05,
                         trustLevel = PeerTrustLevel.LEVEL1,
                         nostrPubkeyHex = proposal.nostrPubkeyHex
                     )
                     contactStore.addContact(newContact)
 
-                    val syncPayload = """{"peer_id":"${newContact.peerId}","display_name":"${newContact.displayName}","trust_level":"Level1","nostr_pubkey_hex":"${proposal.nostrPubkeyHex.orEmpty()}"}"""
+                    val syncPayload = """{"peer_id":"${newContact.peerId}","display_name":"${newContact.displayName}","handle":"${proposal.handle.orEmpty()}","nip05":"${proposal.nip05.orEmpty()}","trust_level":"Level1","nostr_pubkey_hex":"${proposal.nostrPubkeyHex.orEmpty()}"}"""
                     val syncItem = PendingSyncItem(
                         kind = SyncItemKind.CONTACT_UPSERT,
                         payloadJson = syncPayload
@@ -301,6 +306,7 @@ class EnclaveStore(
 
                     _state.value = _state.value.copy(
                         pendingContactProposal = null,
+                        pendingSyncCount = _state.value.pendingSyncCount + 1,
                         statusMessage = "Added ${proposal.name} as Level 1 Peer",
                         error = null
                     )
@@ -584,6 +590,52 @@ class EnclaveStore(
                     _state.value = _state.value.copy(status = EnclaveStatus.Locked)
                 }
             }
+            is EnclaveIntent.FlushHomeSyncOutbox -> {
+                try {
+                    val seed = sessionManager.getUnlockedSeed()
+                    val result = homeSyncFlushService.flushOutbox(
+                        seed = seed,
+                        deviceDerivationIndex = 1L,
+                        targetHomeDid = "did:key:z6MkDesktopEnclave",
+                        relayEndpoints = _state.value.relayEndpoints,
+                        timeoutSeconds = 4.0
+                    )
+                    val remaining = homeSyncOutboxStore.listPendingItems().size
+                    _state.value = _state.value.copy(
+                        pendingSyncCount = remaining,
+                        offlineSyncQrPayload = result.offlinePayloadUri,
+                        statusMessage = result.message,
+                        error = null
+                    )
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Sync flush failed"))
+                }
+            }
+            is EnclaveIntent.GenerateOfflineSyncQr -> {
+                try {
+                    val seed = sessionManager.getUnlockedSeed()
+                    val payload = homeSyncFlushService.generateOfflineSyncQrPayload(seed, 1L)
+                    if (payload != null) {
+                        _state.value = _state.value.copy(
+                            offlineSyncQrPayload = payload,
+                            statusMessage = "Offline Sync QR Ready"
+                        )
+                    } else {
+                        _state.value = _state.value.copy(
+                            statusMessage = "Outbox is empty. No offline deltas."
+                        )
+                    }
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to generate offline QR"))
+                }
+            }
+            is EnclaveIntent.DismissOfflineSyncQr -> {
+                _state.value = _state.value.copy(offlineSyncQrPayload = null)
+            }
         }
     }
 
@@ -595,6 +647,7 @@ class EnclaveStore(
         val theme = preferencesStore.loadThemeMode()
         val accent = preferencesStore.loadAccentColor()
         val wallpaper = preferencesStore.loadBackgroundImageFilename()
+        val pendingCount = homeSyncOutboxStore.listPendingItems().size
         val mode = seedStore.getUnlockMode()
 
         if (!hasSeed && !_state.value.isDependentLeaf) {
@@ -606,6 +659,7 @@ class EnclaveStore(
                 themeMode = theme,
                 accentColor = accent,
                 backgroundImageFilename = wallpaper,
+                pendingSyncCount = pendingCount,
                 relayEndpoints = endpoints,
                 activeRelayUrl = endpoints.firstOrNull() ?: relayUrl
             )
@@ -625,6 +679,7 @@ class EnclaveStore(
                 themeMode = theme,
                 accentColor = accent,
                 backgroundImageFilename = wallpaper,
+                pendingSyncCount = pendingCount,
                 availablePersonas = cachedPersonas,
                 activePersona = active,
                 unlockMode = mode,
@@ -694,7 +749,9 @@ class EnclaveStore(
                             level = derived.level,
                             index = derived.index,
                             didKey = derived.didKey,
-                            label = label
+                            label = label,
+                            handle = p.handle,
+                            nip05 = p.nip05
                         )
                     )
                 } catch (_: Exception) {}
@@ -751,8 +808,16 @@ class EnclaveStore(
 
         // Level 1: Public Persona (default signer)
         val l1Base = cryptoBridge.derivePersona(seed, 1)
-        val l1Label = cached.firstOrNull { it.didKey == l1Base.didKey || it.index == 1L }?.label ?: l1Base.label
-        val l1 = Persona(level = l1Base.level, index = l1Base.index, didKey = l1Base.didKey, label = l1Label)
+        val l1Cached = cached.firstOrNull { it.didKey == l1Base.didKey || it.index == 1L }
+        val l1Label = l1Cached?.label ?: l1Base.label
+        val l1 = Persona(
+            level = l1Base.level,
+            index = l1Base.index,
+            didKey = l1Base.didKey,
+            label = l1Label,
+            handle = l1Cached?.handle,
+            nip05 = l1Cached?.nip05
+        )
 
         val personas = mutableListOf(l1)
 
@@ -762,7 +827,16 @@ class EnclaveStore(
             for (cp in extraCached) {
                 try {
                     val derived = cryptoBridge.derivePersona(seed, cp.index)
-                    personas.add(Persona(level = derived.level, index = derived.index, didKey = derived.didKey, label = cp.label))
+                    personas.add(
+                        Persona(
+                            level = derived.level,
+                            index = derived.index,
+                            didKey = derived.didKey,
+                            label = cp.label,
+                            handle = cp.handle,
+                            nip05 = cp.nip05
+                        )
+                    )
                 } catch (_: Exception) {}
             }
         } else {

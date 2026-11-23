@@ -64,4 +64,7 @@ sealed class EnclaveIntent {
     object DismissChallengeSuccess : EnclaveIntent()
     object ProbeRelay : EnclaveIntent()
     object PurgeMemory : EnclaveIntent()
+    object FlushHomeSyncOutbox : EnclaveIntent()
+    object GenerateOfflineSyncQr : EnclaveIntent()
+    object DismissOfflineSyncQr : EnclaveIntent()
 }

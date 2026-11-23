@@ -42,7 +42,9 @@ data class EnclaveViewState(
     val pendingDependentBundle: DependentProvisioningBundle? = null,
     val themeMode: EnclaveThemeMode = EnclaveThemeMode.OBSIDIAN_DARK,
     val accentColor: EnclaveAccentColor = EnclaveAccentColor.VIOLET,
-    val backgroundImageFilename: String? = null
+    val backgroundImageFilename: String? = null,
+    val pendingSyncCount: Int = 0,
+    val offlineSyncQrPayload: String? = null
 ) {
     val personas: List<Persona>
         get() = availablePersonas
