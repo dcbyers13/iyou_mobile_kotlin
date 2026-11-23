@@ -22,7 +22,9 @@ import me.iyou.mobile.core.network.DefaultIdpVerifyClient
 import me.iyou.mobile.core.network.DefaultRelayProber
 import me.iyou.mobile.core.router.DeepLinkRouter
 import me.iyou.mobile.core.storage.ContactStore
+import me.iyou.mobile.core.storage.CredentialStore
 import me.iyou.mobile.core.storage.FileContactStore
+import me.iyou.mobile.core.storage.FileCredentialStore
 import me.iyou.mobile.core.storage.FileEnclavePreferencesStore
 import me.iyou.mobile.core.storage.FileHomeSyncOutboxStore
 import me.iyou.mobile.core.storage.FilePersonaCacheStore
@@ -76,6 +78,11 @@ class AppEnvironment(val application: Application) {
         FileHomeSyncOutboxStore(syncFile)
     }
 
+    val credentialStore: CredentialStore by lazy {
+        val credsFile = File(application.filesDir, "credentials.json")
+        FileCredentialStore(credsFile)
+    }
+
     val enclaveStore: EnclaveStore by lazy {
         val personaCacheFile = File(application.filesDir, "persona_cache.json")
         val preferencesFile = File(application.filesDir, "enclave_preferences.json")
@@ -88,6 +95,7 @@ class AppEnvironment(val application: Application) {
             idpClient = DefaultIdpVerifyClient(),
             deepLinkRouter = DeepLinkRouter(),
             contactStore = contactStore,
+            credentialStore = credentialStore,
             personaCacheStore = FilePersonaCacheStore(personaCacheFile),
             homeSyncOutboxStore = homeSyncOutboxStore,
             relayProber = DefaultRelayProber(),

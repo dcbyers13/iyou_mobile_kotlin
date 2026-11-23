@@ -2,11 +2,14 @@ package me.iyou.mobile.core.domain.state
 
 import me.iyou.mobile.core.domain.models.AirlockInvite
 import me.iyou.mobile.core.domain.models.AuthChallenge
+import me.iyou.mobile.core.domain.models.CredentialImportProposal
+import me.iyou.mobile.core.domain.models.CredentialPresentationRequest
 import me.iyou.mobile.core.domain.models.EnclaveAccentColor
 import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.EnclaveThemeMode
 import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
 import me.iyou.mobile.core.domain.models.Persona
+import me.iyou.mobile.core.domain.models.StoredCredential
 import me.iyou.mobile.core.router.DependentProvisioningBundle
 import me.iyou.mobile.core.router.InboundContactProposal
 
@@ -44,7 +47,12 @@ data class EnclaveViewState(
     val accentColor: EnclaveAccentColor = EnclaveAccentColor.VIOLET,
     val backgroundImageFilename: String? = null,
     val pendingSyncCount: Int = 0,
-    val offlineSyncQrPayload: String? = null
+    val offlineSyncQrPayload: String? = null,
+    val pendingCredentialImport: CredentialImportProposal? = null,
+    val pendingCredentialPresentation: CredentialPresentationRequest? = null,
+    val storedCredentials: List<StoredCredential> = emptyList(),
+    val isRevokingSessions: Boolean = false,
+    val sessionRevokeSuccess: Boolean = false
 ) {
     val personas: List<Persona>
         get() = availablePersonas

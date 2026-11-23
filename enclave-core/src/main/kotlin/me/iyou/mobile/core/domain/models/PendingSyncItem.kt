@@ -18,6 +18,15 @@ enum class SyncItemKind {
     @SerialName("persona_update")
     PERSONA_UPDATE,
 
+    @SerialName("session_revoke")
+    SESSION_REVOCATION,
+
+    @SerialName("credential_import")
+    CREDENTIAL_IMPORT,
+
+    @SerialName("credential_delete")
+    CREDENTIAL_DELETE,
+
     @SerialName("generic_action")
     GENERIC_ACTION
 }

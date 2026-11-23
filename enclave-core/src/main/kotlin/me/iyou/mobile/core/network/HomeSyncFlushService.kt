@@ -35,6 +35,12 @@ interface HomeSyncFlushService {
         seed: SecureSeedBuffer,
         deviceDerivationIndex: Long = 1
     ): String?
+
+    suspend fun broadcastEventAcrossRelays(
+        eventJson: String,
+        relayEndpoints: List<String>,
+        timeoutSeconds: Double = 4.0
+    ): Boolean
 }
 
 class DefaultHomeSyncFlushService(
@@ -119,6 +125,17 @@ class DefaultHomeSyncFlushService(
             cryptoBridge.signSyncDelta(seed, deviceDerivationIndex, item.payloadJson)
         }
         return buildOfflineSyncUri(signedDeltas)
+    }
+
+    override suspend fun broadcastEventAcrossRelays(
+        eventJson: String,
+        relayEndpoints: List<String>,
+        timeoutSeconds: Double
+    ): Boolean {
+        val timeoutMs = (timeoutSeconds * 1000).toLong()
+        return withTimeoutOrNull(timeoutMs) {
+            publishToRelays(relayEndpoints, listOf(eventJson))
+        } ?: false
     }
 
     private fun buildOfflineSyncUri(signedDeltas: List<SignedSyncDelta>): String {

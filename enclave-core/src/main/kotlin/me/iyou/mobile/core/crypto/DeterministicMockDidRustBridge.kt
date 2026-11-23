@@ -256,4 +256,56 @@ class DeterministicMockDidRustBridge : DidRustBridge {
         val escaped = signedDeltaJson.replace("\"", "\\\"").replace("\n", "")
         return """{"id":"mock-sync-event-id","pubkey":"mock-pubkey-hex","created_at":$now,"kind":24133,"tags":[["t","iyou-sync-delta"],["p","$targetHomeDid"]],"content":"$escaped","sig":"mock-sig"}"""
     }
+
+    override fun signCredentialPresentation(
+        rootSeed: SecureSeedBuffer,
+        derivationIndex: Long,
+        vcJson: String,
+        challenge: String,
+        audience: String
+    ): String {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        if (derivationIndex == 0L) {
+            throw EnclaveError.AirGapViolation
+        }
+        val holderDid = "did:key:z6MkMockPersona$derivationIndex"
+        return """{
+            "@context": ["https://www.w3.org/2018/credentials/v1"],
+            "type": ["VerifiablePresentation"],
+            "verifiableCredential": [$vcJson],
+            "holder": "$holderDid",
+            "proof": {
+                "type": "Ed25519Signature2020",
+                "created": "2026-11-22T00:00:00Z",
+                "challenge": "$challenge",
+                "domain": "$audience",
+                "proofPurpose": "authentication",
+                "verificationMethod": "$holderDid#$holderDid",
+                "jws": "mock_presentation_sig"
+            }
+        }""".trimIndent()
+    }
+
+    override fun buildSessionKillSwitchEvent(
+        rootSeed: SecureSeedBuffer,
+        derivationIndices: List<Long>
+    ): String {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        if (derivationIndices.contains(0L)) {
+            throw EnclaveError.AirGapViolation
+        }
+        if (derivationIndices.isEmpty()) {
+            throw EnclaveError.CryptoBridgeFailed("Derivation indices cannot be empty")
+        }
+        val dids = derivationIndices.map { "did:key:z6MkMockPersona$it" }
+        val nowSecs = System.currentTimeMillis() / 1000
+        val didsJson = dids.joinToString(prefix = "[", postfix = "]", separator = ",") { "\"$it\"" }
+        val content = """{"action":"revoke_sessions","reason":"enclave_kill_switch","revoked_at":$nowSecs,"revoked_dids":$didsJson}"""
+        val tags = dids.map { listOf("p", it) } + listOf(listOf("t", "iyou-session-revoke"))
+        val tagsJson = tags.joinToString(prefix = "[", postfix = "]", separator = ",") {
+            it.joinToString(prefix = "[", postfix = "]", separator = ",") { s -> "\"$s\"" }
+        }
+        val escapedContent = content.replace("\"", "\\\"")
+        return """{"id":"mock_kill_event_id","pubkey":"mock_pubkey","created_at":$nowSecs,"kind":24133,"tags":$tagsJson,"content":"$escapedContent","sig":"mock_kill_sig"}"""
+    }
 }

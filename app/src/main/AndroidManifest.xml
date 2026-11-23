@@ -96,6 +96,14 @@
                 <data android:scheme="iyoupair" />
             </intent-filter>
 
+            <!-- Custom URL Scheme: iyoucred://import and iyoucred://present -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="iyoucred" />
+            </intent-filter>
+
             <!-- Universal / App Link: https://iyou.me/airlock/ -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />

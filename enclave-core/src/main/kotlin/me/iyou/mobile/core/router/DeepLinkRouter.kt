@@ -4,6 +4,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import me.iyou.mobile.core.domain.models.AirlockInvite
 import me.iyou.mobile.core.domain.models.AuthChallenge
+import me.iyou.mobile.core.domain.models.CredentialImportProposal
+import me.iyou.mobile.core.domain.models.CredentialPresentationRequest
 import me.iyou.mobile.core.domain.models.EnclaveError
 import java.net.URI
 import java.net.URLDecoder
@@ -62,6 +64,8 @@ sealed class ParsedRoute {
     data class ContactAddRoute(val proposal: InboundContactProposal) : ParsedRoute()
     data class DisclosureCardRoute(val cardJson: String) : ParsedRoute()
     data class DependentLeafRoute(val bundle: DependentProvisioningBundle) : ParsedRoute()
+    data class CredentialImportRoute(val proposal: CredentialImportProposal) : ParsedRoute()
+    data class CredentialPresentRoute(val request: CredentialPresentationRequest) : ParsedRoute()
     data class UnrecognizedRoute(val uriString: String) : ParsedRoute()
 }
 
@@ -258,6 +262,49 @@ class DeepLinkRouter {
             val cardParam = queryParams["card"] ?: queryParams["data"]
             if (!cardParam.isNullOrEmpty()) {
                 return ParsedRoute.DisclosureCardRoute(cardParam)
+            }
+        }
+
+        // 6. Portable Verifiable Credential Pocket: iyoucred://import?vc=... and iyoucred://present?challenge=...
+        if (scheme == "iyoucred") {
+            if (host == "import" || queryParams.containsKey("vc")) {
+                val vcParam = queryParams["vc"] ?: queryParams["data"] ?: queryParams["payload"].orEmpty()
+                val decodedVc = try {
+                    if (vcParam.trim().startsWith("{")) {
+                        vcParam.trim()
+                    } else {
+                        // Attempt base64url / standard base64 decoding
+                        val cleanB64 = vcParam.trim()
+                        val bytes = try {
+                            Base64.getUrlDecoder().decode(cleanB64)
+                        } catch (_: Exception) {
+                            Base64.getDecoder().decode(cleanB64)
+                        }
+                        String(bytes, StandardCharsets.UTF_8)
+                    }
+                } catch (_: Exception) {
+                    vcParam
+                }
+                return ParsedRoute.CredentialImportRoute(
+                    CredentialImportProposal(
+                        vcJson = decodedVc,
+                        rawUri = uriString
+                    )
+                )
+            }
+
+            if (host == "present" || queryParams.containsKey("challenge")) {
+                val challenge = queryParams["challenge"] ?: queryParams["nonce"].orEmpty()
+                val credType = queryParams["type"] ?: queryParams["credential_type"] ?: "generic.verifiable.credential"
+                val callback = queryParams["callback"] ?: queryParams["callback_url"].orEmpty()
+                return ParsedRoute.CredentialPresentRoute(
+                    CredentialPresentationRequest(
+                        challenge = challenge,
+                        credentialType = credType,
+                        callbackUrl = callback,
+                        rawUri = uriString
+                    )
+                )
             }
         }
 

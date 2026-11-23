@@ -5,6 +5,7 @@ package me.iyou.mobile.core.domain.models
  */
 sealed class EnclaveError(override val message: String) : Exception(message) {
     object RootAnchorRestricted : EnclaveError("Root Anchor (Level 0) cannot be used for routine authentication. Select Level 1 Public Persona or a contextual persona.")
+    object AirGapViolation : EnclaveError("Air Gap Invariant Violation: Level 0 master anchor is strictly forbidden.")
     object SessionLocked : EnclaveError("Enclave session is locked. Biometric authentication required.")
     object SeedNotFound : EnclaveError("No root seed found in hardware-backed keychain.")
     data class InvalidChallengeUri(val reason: String) : EnclaveError("Invalid challenge URI: $reason")

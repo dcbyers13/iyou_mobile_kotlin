@@ -205,7 +205,8 @@ class LiveDidRustBridge : DidRustBridge {
                         active = it.active
                     )
                 },
-                contactsJson = ffiManifest.contactsJson
+                contactsJson = ffiManifest.contactsJson,
+                credentialsJson = ffiManifest.credentialsJson
             )
         } catch (e: DidFfiException) {
             throw EnclaveError.PairingDecryptionFailed(e.message ?: "Complete pairing failed")
@@ -294,7 +295,8 @@ class LiveDidRustBridge : DidRustBridge {
                         nip05 = it.nip05
                     )
                 },
-                contactsJson = ffiManifest.contactsJson
+                contactsJson = ffiManifest.contactsJson,
+                credentialsJson = ffiManifest.credentialsJson
             )
         } catch (e: DidFfiException) {
             throw EnclaveError.PairingDecryptionFailed(e.message ?: "Vault backup import failed")
@@ -355,6 +357,46 @@ class LiveDidRustBridge : DidRustBridge {
             )
         } catch (e: DidFfiException) {
             throw EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to build sync delta relay event")
+        }
+    }
+
+    override fun signCredentialPresentation(
+        rootSeed: SecureSeedBuffer,
+        derivationIndex: Long,
+        vcJson: String,
+        challenge: String,
+        audience: String
+    ): String {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        return try {
+            uniffi.did_rust_uniffi.signCredentialPresentation(
+                rootSeed = rootSeed.copyBytes(),
+                derivationIndex = derivationIndex.toUInt(),
+                vcJson = vcJson,
+                challenge = challenge,
+                audience = audience
+            )
+        } catch (e: DidFfiException.AirGapViolation) {
+            throw EnclaveError.AirGapViolation
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to sign credential presentation")
+        }
+    }
+
+    override fun buildSessionKillSwitchEvent(
+        rootSeed: SecureSeedBuffer,
+        derivationIndices: List<Long>
+    ): String {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        return try {
+            uniffi.did_rust_uniffi.buildSessionKillSwitchEvent(
+                rootSeed = rootSeed.copyBytes(),
+                derivationIndices = derivationIndices.map { it.toUInt() }
+            )
+        } catch (e: DidFfiException.AirGapViolation) {
+            throw EnclaveError.AirGapViolation
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to build session kill switch event")
         }
     }
 }

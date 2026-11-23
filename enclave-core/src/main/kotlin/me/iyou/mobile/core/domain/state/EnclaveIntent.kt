@@ -3,6 +3,7 @@ package me.iyou.mobile.core.domain.state
 import me.iyou.mobile.core.crypto.PairedVaultManifest
 import me.iyou.mobile.core.domain.models.AirlockInvite
 import me.iyou.mobile.core.domain.models.AuthChallenge
+import me.iyou.mobile.core.domain.models.CredentialPresentationRequest
 import me.iyou.mobile.core.domain.models.EnclaveAccentColor
 import me.iyou.mobile.core.domain.models.EnclaveThemeMode
 import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
@@ -67,4 +68,17 @@ sealed class EnclaveIntent {
     object FlushHomeSyncOutbox : EnclaveIntent()
     object GenerateOfflineSyncQr : EnclaveIntent()
     object DismissOfflineSyncQr : EnclaveIntent()
+    data class ImportCredential(val vcJson: String) : EnclaveIntent()
+    object DismissCredentialImport : EnclaveIntent()
+    data class DeleteStoredCredential(val id: String) : EnclaveIntent()
+    object LoadStoredCredentials : EnclaveIntent()
+    data class ApproveCredentialPresentation(
+        val request: CredentialPresentationRequest,
+        val persona: Persona
+    ) : EnclaveIntent() {
+        constructor(persona: Persona) : this(CredentialPresentationRequest("", "", ""), persona)
+    }
+    object RejectCredentialPresentation : EnclaveIntent()
+    data class RevokeActiveWebSessions(val passphrase: String? = null) : EnclaveIntent()
+    object DismissSessionRevokeSuccess : EnclaveIntent()
 }

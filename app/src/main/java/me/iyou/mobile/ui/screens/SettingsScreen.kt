@@ -48,6 +48,8 @@ fun SettingsDialog(
     val scrollState = rememberScrollState()
     var editingPersonaKey by remember { mutableStateOf<String?>(null) }
     var editingLabelText by remember { mutableStateOf("") }
+    var showCredentialsDialog by remember { mutableStateOf(false) }
+    var showRevokeConfirmDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val colors = LocalEnclaveColors.current
 
@@ -329,6 +331,25 @@ fun SettingsDialog(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(
+                    onClick = { showCredentialsDialog = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Credentials Pocket (${state.storedCredentials.size})", color = TextSlate100, fontSize = 13.sp)
+                        Icon(Icons.Default.Badge, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(20.dp))
 
                 // Desktop Pairing & Outbox Sync
@@ -502,6 +523,41 @@ fun SettingsDialog(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
+                // Remote Web Session Revocation Kill Switch
+                Text(
+                    text = "REMOTE WEB SESSION KILL-SWITCH",
+                    color = colors.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(
+                    onClick = { showRevokeConfirmDialog = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444).copy(alpha = 0.15f)),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Revoke Active Web Sessions", color = Color(0xFFEF4444), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Broadcast kind 24133 kill-switch to Nostr relays", color = colors.textSecondary, fontSize = 10.sp)
+                        }
+                        Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(20.dp))
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
                 // Simple Mode Toggle
                 Row(
                     modifier = Modifier
@@ -630,6 +686,92 @@ fun SettingsDialog(
                     }
                 }
             }
+        }
+
+        if (showCredentialsDialog) {
+            CredentialsDialog(
+                credentials = state.storedCredentials,
+                onDeleteCredential = { onIntent(EnclaveIntent.DeleteStoredCredential(it)) },
+                onDismiss = { showCredentialsDialog = false }
+            )
+        }
+
+        if (showRevokeConfirmDialog) {
+            var revokePassphrase by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { showRevokeConfirmDialog = false },
+                title = {
+                    Text(
+                        text = "Revoke Web Sessions?",
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column {
+                        Text(
+                            text = "This will sign and broadcast a kind 24133 Nostr revocation event to all configured relays, instantly invalidating active browser login sessions across all your contextual personas.",
+                            color = colors.textSecondary,
+                            fontSize = 13.sp
+                        )
+                        if (state.unlockMode.requiresPassphrase) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            OutlinedTextField(
+                                value = revokePassphrase,
+                                onValueChange = { revokePassphrase = it },
+                                label = { Text("Vault PIN / Passphrase") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val pass = if (state.unlockMode.requiresPassphrase) revokePassphrase else null
+                            onIntent(EnclaveIntent.RevokeActiveWebSessions(pass))
+                            showRevokeConfirmDialog = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
+                    ) {
+                        Text("Revoke All", color = Color.White)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRevokeConfirmDialog = false }) {
+                        Text("Cancel", color = colors.textSecondary)
+                    }
+                },
+                containerColor = colors.card,
+                shape = RoundedCornerShape(16.dp)
+            )
+        }
+
+        if (state.sessionRevokeSuccess) {
+            AlertDialog(
+                onDismissRequest = { onIntent(EnclaveIntent.DismissSessionRevokeSuccess) },
+                title = {
+                    Text("Sessions Revoked", color = Color(0xFF10B981), fontWeight = FontWeight.Bold)
+                },
+                text = {
+                    Text(
+                        "Cryptographic session revocation broadcast across relays. All active web sessions terminated.",
+                        color = colors.textPrimary,
+                        fontSize = 13.sp
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { onIntent(EnclaveIntent.DismissSessionRevokeSuccess) },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent)
+                    ) {
+                        Text("Done")
+                    }
+                },
+                containerColor = colors.card,
+                shape = RoundedCornerShape(16.dp)
+            )
         }
     }
 }

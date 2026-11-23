@@ -279,6 +279,27 @@ fun MainAppScreen(
             )
         }
 
+        // Inbound W3C Verifiable Credential import dialog
+        state.pendingCredentialImport?.let { proposal ->
+            CredentialImportDialog(
+                proposal = proposal,
+                onImport = { onIntent(EnclaveIntent.ImportCredential(it)) },
+                onDismiss = { onIntent(EnclaveIntent.DismissCredentialImport) }
+            )
+        }
+
+        // Selective Verifiable Presentation dialog
+        state.pendingCredentialPresentation?.let { request ->
+            CredentialPresentationDialog(
+                request = request,
+                availablePersonas = state.availablePersonas,
+                activePersona = state.activePersona,
+                storedCredentials = state.storedCredentials,
+                onApprove = { persona -> onIntent(EnclaveIntent.ApproveCredentialPresentation(request, persona)) },
+                onReject = { onIntent(EnclaveIntent.RejectCredentialPresentation) }
+            )
+        }
+
         state.pendingChallenge?.let { challenge ->
             ChallengeApprovalDialog(
                 challenge = challenge,

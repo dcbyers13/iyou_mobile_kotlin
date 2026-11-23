@@ -204,3 +204,24 @@
   - [x] Added **Desktop Pairing & Outbox Sync** section in `SettingsScreen.kt` with "Sync Now" and "Offline Sync QR" actions and modal offline delta QR dialog.
 - [x] **Verification & Unit Tests:**
   - [x] `UniversalHandleAndOutboxSyncTest.kt` verifying RFC-006 handle/nip05 persistence, deep-link router parsing, online outbox flush drain, offline QR generation, and `EnclaveStore` MVI dispatching.
+
+---
+
+## Milestone 12: Portable Verifiable Credential Pocket & Remote Web Session Kill-Switch (COMPLETE)
+- [x] **Portable Verifiable Credential Storage & Manifest Sync (`:enclave-core`):**
+  - [x] Implemented `StoredCredential` model and parser from W3C VC JSON format with validity calculation (`isExpired`, `formattedValidity`).
+  - [x] Implemented `FileCredentialStore` in `:enclave-core` persisting to `credentials.json` with strict Level 0 Air-Gap invariant enforcement (`AirGapViolation` thrown if Level 0 master anchor DID is bound as credential subject).
+  - [x] Updated `PairedVaultManifest` and `EnclaveStore.importManifest(...)` to hydrate credentials from `PairingManifestV2`.
+  - [x] Extended `DeepLinkRouter.kt` to parse `iyoucred://import?vc=...` (supporting base64url and raw JSON) and `iyoucred://present?challenge=...&type=...&callback=...`.
+  - [x] Declared `iyoucred://` scheme in `app/src/main/AndroidManifest.xml`.
+- [x] **Sync Rust UniFFI Credential Presentation & Session Kill-Switch (`rust/did_rust_uniffi/`):**
+  - [x] Mirrored `did_rust_uniffi` (`sign_credential_presentation` with Level 0 fail-closed guard, `build_session_kill_switch_event`, `credentials_json` in `PairedVaultManifestFfi`, and `AirGapViolation` in `DidFfiError`).
+  - [x] Ran `cargo test` verifying all 7 test suites pass cleanly.
+  - [x] Regenerated Kotlin UniFFI bindings in `app/src/main/java/uniffi/did_rust_uniffi/did_rust_uniffi.kt` via `./scripts/build_did_rust_android.sh`.
+  - [x] Updated `LiveDidRustBridge.kt` and `DeterministicMockDidRustBridge.kt` implementing VP signing and kill-switch Nostr event building.
+- [x] **Credentials Pocket UI & Remote Session Kill-Switch (`:app`):**
+  - [x] Created `CredentialsDialog.kt` (accessible from `SettingsScreen.kt` and tablet split-cockpit `DetailPaneTab.CREDENTIALS`) displaying stored W3C credentials, type badges, issuer DIDs, validity pills, and deletion controls.
+  - [x] Created `CredentialPresentationDialog.kt` and `CredentialImportDialog` mounted in `MainAppScreen.kt` for selective presentation approvals and inbound credential imports.
+  - [x] Added **"Revoke Active Web Sessions"** kill-switch button in `SettingsScreen.kt` requiring confirmation before signing and broadcasting `kind: 24133` Nostr revocation events and queuing a `PendingSyncItem(kind = SESSION_REVOCATION)` into outbox.
+- [x] **Comprehensive Verification & Unit Tests:**
+  - [x] `CredentialAndKillSwitchTest.kt` verifying `StoredCredential` parsing/expiry, `FileCredentialStore` persistence and Level 0 air-gap rejection, `DeepLinkRouter` `iyoucred://` import/present parsing, `DeterministicMockDidRustBridge` crypto guards, and `EnclaveStore` end-to-end MVI flow.

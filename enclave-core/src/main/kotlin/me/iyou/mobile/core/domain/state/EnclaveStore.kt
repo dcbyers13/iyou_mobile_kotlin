@@ -1,10 +1,13 @@
 package me.iyou.mobile.core.domain.state
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import me.iyou.mobile.core.crypto.DeterministicMockDidRustBridge
 import me.iyou.mobile.core.crypto.DidRustBridge
@@ -20,6 +23,7 @@ import me.iyou.mobile.core.domain.models.PeerContact
 import me.iyou.mobile.core.domain.models.PeerTrustLevel
 import me.iyou.mobile.core.domain.models.PendingSyncItem
 import me.iyou.mobile.core.domain.models.Persona
+import me.iyou.mobile.core.domain.models.StoredCredential
 import me.iyou.mobile.core.domain.models.SyncItemKind
 import me.iyou.mobile.core.domain.usecases.DefaultPairDesktopEnclaveUseCase
 import me.iyou.mobile.core.domain.usecases.DefaultRedeemInviteUseCase
@@ -37,13 +41,18 @@ import me.iyou.mobile.core.router.DeepLinkRouter
 import me.iyou.mobile.core.router.DependentProvisioningBundle
 import me.iyou.mobile.core.router.ParsedRoute
 import me.iyou.mobile.core.storage.ContactStore
+import me.iyou.mobile.core.storage.CredentialStore
 import me.iyou.mobile.core.storage.EnclavePreferencesStore
 import me.iyou.mobile.core.storage.FileContactStore
+import me.iyou.mobile.core.storage.FileCredentialStore
 import me.iyou.mobile.core.storage.FileHomeSyncOutboxStore
 import me.iyou.mobile.core.storage.FilePersonaCacheStore
 import me.iyou.mobile.core.storage.HomeSyncOutboxStore
 import me.iyou.mobile.core.storage.InMemoryEnclavePreferencesStore
 import me.iyou.mobile.core.storage.PersonaCacheStore
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
 
 /**
  * Platform-agnostic state machine and business logic orchestrator for the Sovereign Pocket Enclave.
@@ -57,6 +66,7 @@ class EnclaveStore(
     val idpClient: IdpVerifyClient = DefaultIdpVerifyClient(),
     val deepLinkRouter: DeepLinkRouter = DeepLinkRouter(),
     val contactStore: ContactStore = FileContactStore(),
+    val credentialStore: CredentialStore = FileCredentialStore(),
     val personaCacheStore: PersonaCacheStore = FilePersonaCacheStore(),
     val homeSyncOutboxStore: HomeSyncOutboxStore = FileHomeSyncOutboxStore(),
     val relayProber: RelayProber = DefaultRelayProber(),
@@ -522,6 +532,20 @@ class EnclaveStore(
                         is ParsedRoute.DependentLeafRoute -> {
                             importDependentLeafInternal(route.bundle)
                         }
+                        is ParsedRoute.CredentialImportRoute -> {
+                            _state.value = _state.value.copy(
+                                pendingCredentialImport = route.proposal,
+                                statusMessage = "Verifiable Credential Import Scanned",
+                                error = null
+                            )
+                        }
+                        is ParsedRoute.CredentialPresentRoute -> {
+                            _state.value = _state.value.copy(
+                                pendingCredentialPresentation = route.request,
+                                statusMessage = "Presentation Request Scanned",
+                                error = null
+                            )
+                        }
                         is ParsedRoute.UnrecognizedRoute -> {
                             _state.value = _state.value.copy(
                                 error = EnclaveError.InvalidChallengeUri("Unrecognized route: ${route.uriString}")
@@ -636,6 +660,134 @@ class EnclaveStore(
             is EnclaveIntent.DismissOfflineSyncQr -> {
                 _state.value = _state.value.copy(offlineSyncQrPayload = null)
             }
+            is EnclaveIntent.ImportCredential -> {
+                try {
+                    val cred = StoredCredential.parse(intent.vcJson)
+                    val rootAnchorPersona = _state.value.availablePersonas.firstOrNull { it.isRootAnchor || it.index == 0L }
+                    credentialStore.addCredential(cred, rootAnchorPersona?.didKey)
+
+                    val syncItem = PendingSyncItem(
+                        kind = SyncItemKind.CREDENTIAL_IMPORT,
+                        payloadJson = cred.rawVcJson
+                    )
+                    homeSyncOutboxStore.enqueueItem(syncItem)
+
+                    val updatedCreds = credentialStore.listCredentials(includeExpired = false)
+                    _state.value = _state.value.copy(
+                        pendingCredentialImport = null,
+                        storedCredentials = updatedCreds,
+                        pendingSyncCount = homeSyncOutboxStore.listPendingItems().size,
+                        statusMessage = "Verifiable Credential Imported",
+                        error = null
+                    )
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to import credential"))
+                }
+            }
+            is EnclaveIntent.DismissCredentialImport -> {
+                _state.value = _state.value.copy(pendingCredentialImport = null)
+            }
+            is EnclaveIntent.DeleteStoredCredential -> {
+                try {
+                    credentialStore.removeCredential(intent.id)
+                    val syncItem = PendingSyncItem(
+                        kind = SyncItemKind.CREDENTIAL_DELETE,
+                        payloadJson = intent.id
+                    )
+                    homeSyncOutboxStore.enqueueItem(syncItem)
+                    val updatedCreds = credentialStore.listCredentials(includeExpired = false)
+                    _state.value = _state.value.copy(
+                        storedCredentials = updatedCreds,
+                        pendingSyncCount = homeSyncOutboxStore.listPendingItems().size,
+                        statusMessage = "Credential Deleted",
+                        error = null
+                    )
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to delete credential"))
+                }
+            }
+            is EnclaveIntent.LoadStoredCredentials -> {
+                val creds = credentialStore.listCredentials(includeExpired = false)
+                _state.value = _state.value.copy(storedCredentials = creds)
+            }
+            is EnclaveIntent.ApproveCredentialPresentation -> {
+                try {
+                    val persona = intent.persona
+                    if (persona.isRootAnchor || persona.index == 0L) {
+                        throw EnclaveError.AirGapViolation
+                    }
+                    val req = if (intent.request.challenge.isNotEmpty()) intent.request else _state.value.pendingCredentialPresentation
+                        ?: throw EnclaveError.InvalidChallengeUri("No active presentation request")
+
+                    val seed = sessionManager.getUnlockedSeed()
+                    val matchingCred = credentialStore.listCredentials(includeExpired = false).firstOrNull {
+                        it.credentialType == req.credentialType || it.credentialType.contains(req.credentialType)
+                    }
+                    val vcJson = matchingCred?.rawVcJson ?: """{"@context":["https://www.w3.org/2018/credentials/v1"],"type":["VerifiableCredential","${req.credentialType}"],"issuer":"${persona.didKey}","credentialSubject":{"id":"${persona.didKey}"}}"""
+
+                    val signedVp = cryptoBridge.signCredentialPresentation(
+                        rootSeed = seed,
+                        derivationIndex = persona.index,
+                        vcJson = vcJson,
+                        challenge = req.challenge,
+                        audience = req.callbackUrl
+                    )
+
+                    // Dispatch to callback URL if valid HTTP(S) URL
+                    if (req.callbackUrl.startsWith("http://") || req.callbackUrl.startsWith("https://")) {
+                        withContext(Dispatchers.IO) {
+                            try {
+                                val url = URL(req.callbackUrl)
+                                val conn = (url.openConnection() as HttpURLConnection).apply {
+                                    requestMethod = "POST"
+                                    connectTimeout = 4000
+                                    readTimeout = 4000
+                                    doOutput = true
+                                    setRequestProperty("Content-Type", "application/json")
+                                }
+                                val bodyJson = """{"vp":${json.encodeToString(signedVp)},"presentation":${json.encodeToString(signedVp)}}"""
+                                conn.outputStream.use { os ->
+                                    os.write(bodyJson.toByteArray(StandardCharsets.UTF_8))
+                                }
+                                conn.responseCode
+                            } catch (_: Exception) {}
+                        }
+                    }
+
+                    _state.value = _state.value.copy(
+                        pendingCredentialPresentation = null,
+                        statusMessage = "Presentation Dispatched to Callback",
+                        error = null
+                    )
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to sign presentation"))
+                }
+            }
+            is EnclaveIntent.RejectCredentialPresentation -> {
+                _state.value = _state.value.copy(pendingCredentialPresentation = null)
+            }
+            is EnclaveIntent.RevokeActiveWebSessions -> {
+                _state.value = _state.value.copy(isRevokingSessions = true)
+                try {
+                    revokeActiveWebSessionsInternal(intent.passphrase)
+                    _state.value = _state.value.copy(
+                        isRevokingSessions = false,
+                        sessionRevokeSuccess = true,
+                        statusMessage = "All active web sessions revoked"
+                    )
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(isRevokingSessions = false, error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(isRevokingSessions = false, error = EnclaveError.CryptoBridgeFailed(e.message ?: "Session revocation failed"))
+                }
+            }
+            is EnclaveIntent.DismissSessionRevokeSuccess -> {
+                _state.value = _state.value.copy(sessionRevokeSuccess = false)
+            }
         }
     }
 
@@ -649,6 +801,7 @@ class EnclaveStore(
         val wallpaper = preferencesStore.loadBackgroundImageFilename()
         val pendingCount = homeSyncOutboxStore.listPendingItems().size
         val mode = seedStore.getUnlockMode()
+        val storedCreds = credentialStore.listCredentials(includeExpired = false)
 
         if (!hasSeed && !_state.value.isDependentLeaf) {
             _state.value = _state.value.copy(
@@ -660,6 +813,7 @@ class EnclaveStore(
                 accentColor = accent,
                 backgroundImageFilename = wallpaper,
                 pendingSyncCount = pendingCount,
+                storedCredentials = storedCreds,
                 relayEndpoints = endpoints,
                 activeRelayUrl = endpoints.firstOrNull() ?: relayUrl
             )
@@ -680,6 +834,7 @@ class EnclaveStore(
                 accentColor = accent,
                 backgroundImageFilename = wallpaper,
                 pendingSyncCount = pendingCount,
+                storedCredentials = storedCreds,
                 availablePersonas = cachedPersonas,
                 activePersona = active,
                 unlockMode = mode,
@@ -769,6 +924,16 @@ class EnclaveStore(
             } catch (_: Exception) {}
         }
 
+        // Hydrate credentials from manifest (strictly excluding Level 0)
+        val rootAnchorPersona = try { cryptoBridge.derivePersona(buffer, 0) } catch (_: Exception) { null }
+        val rootAnchorDid = rootAnchorPersona?.didKey
+        for (credJson in manifest.credentialsJson) {
+            try {
+                val cred = StoredCredential.parse(credJson)
+                credentialStore.addCredential(cred, rootAnchorDid)
+            } catch (_: Exception) {}
+        }
+
         loadPersonasInternal(buffer)
         val expiresAt = System.currentTimeMillis() + _state.value.graceWindow.seconds * 1000L
         _state.value = _state.value.copy(
@@ -852,9 +1017,58 @@ class EnclaveStore(
         val active = personas.firstOrNull { it.didKey == _state.value.activePersona.didKey } ?: l1
 
         personaCacheStore.saveCachedPersonas(personas)
+        val creds = credentialStore.listCredentials(includeExpired = false)
         _state.value = _state.value.copy(
             availablePersonas = personas,
-            activePersona = active
+            activePersona = active,
+            storedCredentials = creds
+        )
+    }
+
+    private suspend fun revokeActiveWebSessionsInternal(passphrase: String?) {
+        val mode = _state.value.unlockMode
+        if (mode.requiresPassphrase) {
+            val pass = passphrase?.trim()
+            if (pass.isNullOrEmpty()) {
+                throw EnclaveError.InvalidChallengeUri("PIN / Passphrase required for session revocation")
+            }
+            sessionManager.unlockWithPassphrase(
+                passphrase = pass,
+                with = seedStore,
+                authenticator = authenticator,
+                cryptoBridge = cryptoBridge
+            )
+        } else {
+            val authenticated = authenticator.authenticate("Authenticate to revoke active web sessions")
+            if (!authenticated) {
+                throw EnclaveError.BiometricFailed("Authentication failed")
+            }
+        }
+
+        val seed = sessionManager.getUnlockedSeed()
+        val indices = _state.value.availablePersonas
+            .map { it.index }
+            .filter { it >= 1L }
+        val targetIndices = if (indices.isEmpty()) listOf(1L) else indices
+
+        val eventJson = cryptoBridge.buildSessionKillSwitchEvent(
+            rootSeed = seed,
+            derivationIndices = targetIndices
+        )
+
+        homeSyncFlushService.broadcastEventAcrossRelays(
+            eventJson = eventJson,
+            relayEndpoints = _state.value.relayEndpoints,
+            timeoutSeconds = 4.0
+        )
+
+        val syncItem = PendingSyncItem(
+            kind = SyncItemKind.SESSION_REVOCATION,
+            payloadJson = eventJson
+        )
+        homeSyncOutboxStore.enqueueItem(syncItem)
+        _state.value = _state.value.copy(
+            pendingSyncCount = homeSyncOutboxStore.listPendingItems().size
         )
     }
 }

@@ -61,7 +61,8 @@ enum class DetailPaneTab {
     SHARE_CARD,
     SETTINGS,
     BACKUP,
-    DESKTOP_PAIRING
+    DESKTOP_PAIRING,
+    CREDENTIALS
 }
 
 @Composable
@@ -323,6 +324,14 @@ fun VaultDashboardScreen(
                             InlineDesktopPairingPane(
                                 onPairClick = onPairClick,
                                 onClose = { activeDetailTab = DetailPaneTab.MY_QR }
+                            )
+                        }
+                        DetailPaneTab.CREDENTIALS -> {
+                            CredentialsContent(
+                                credentials = state.storedCredentials,
+                                onDeleteCredential = { onIntent(EnclaveIntent.DeleteStoredCredential(it)) },
+                                onClose = { activeDetailTab = DetailPaneTab.MY_QR },
+                                isInline = true
                             )
                         }
                     }

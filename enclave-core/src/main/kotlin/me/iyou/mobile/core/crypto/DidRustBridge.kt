@@ -51,20 +51,23 @@ data class PairingManifestPersona(
 data class PairedVaultManifest(
     val rootSeed: ByteArray,
     val personas: List<PairingManifestPersona> = emptyList(),
-    val contactsJson: List<String> = emptyList()
+    val contactsJson: List<String> = emptyList(),
+    val credentialsJson: List<String> = emptyList()
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is PairedVaultManifest) return false
         return rootSeed.contentEquals(other.rootSeed) &&
                 personas == other.personas &&
-                contactsJson == other.contactsJson
+                contactsJson == other.contactsJson &&
+                credentialsJson == other.credentialsJson
     }
 
     override fun hashCode(): Int {
         var result = rootSeed.contentHashCode()
         result = 31 * result + personas.hashCode()
         result = 31 * result + contactsJson.hashCode()
+        result = 31 * result + credentialsJson.hashCode()
         return result
     }
 }
@@ -151,5 +154,16 @@ interface DidRustBridge {
         deviceDerivationIndex: Long,
         targetHomeDid: String,
         signedDeltaJson: String
+    ): String
+    fun signCredentialPresentation(
+        rootSeed: SecureSeedBuffer,
+        derivationIndex: Long,
+        vcJson: String,
+        challenge: String,
+        audience: String
+    ): String
+    fun buildSessionKillSwitchEvent(
+        rootSeed: SecureSeedBuffer,
+        derivationIndices: List<Long>
     ): String
 }
