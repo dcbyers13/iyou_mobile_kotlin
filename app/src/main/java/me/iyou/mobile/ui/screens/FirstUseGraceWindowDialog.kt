@@ -35,7 +35,6 @@ import androidx.compose.ui.window.DialogProperties
 import me.iyou.mobile.core.domain.state.GraceWindowDuration
 import me.iyou.mobile.ui.theme.*
 
-private val EnclaveAccentViolet = Color(0xFF7C3AED)
 private val EmeraldBadgeGreen = Color(0xFF10B981)
 
 /**
@@ -48,6 +47,7 @@ fun FirstUseGraceWindowDialog(
     onConfirm: (GraceWindowDuration) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = LocalEnclaveColors.current
     var selectedDuration by remember { mutableStateOf(initialDuration) }
     val haptic = LocalHapticFeedback.current
 
@@ -78,9 +78,9 @@ fun FirstUseGraceWindowDialog(
                         }
                     }
                     .semantics { contentDescription = "Choose Your Auto-Lock Timer Dialog" },
-                colors = CardDefaults.cardColors(containerColor = CanvasDark),
+                colors = CardDefaults.cardColors(containerColor = colors.card),
                 shape = RoundedCornerShape(20.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+                border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
             ) {
                 Column(
                     modifier = Modifier
@@ -98,7 +98,7 @@ fun FirstUseGraceWindowDialog(
                             onClick = onDismiss,
                             modifier = Modifier.semantics { contentDescription = "Skip auto-lock timer setup" }
                         ) {
-                            Text("Skip", color = TextSlate400, fontSize = 13.sp)
+                            Text("Skip", color = colors.textSecondary, fontSize = 13.sp)
                         }
                     }
 
@@ -107,13 +107,13 @@ fun FirstUseGraceWindowDialog(
                         modifier = Modifier
                             .size(64.dp)
                             .clip(CircleShape)
-                            .background(EnclaveAccentViolet.copy(alpha = 0.15f)),
+                            .background(colors.accent.copy(alpha = 0.15f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Timer,
                             contentDescription = null,
-                            tint = EnclaveAccentViolet,
+                            tint = colors.accent,
                             modifier = Modifier.size(28.dp)
                         )
                     }
@@ -122,7 +122,7 @@ fun FirstUseGraceWindowDialog(
 
                     Text(
                         text = "Choose Your Auto-Lock Timer",
-                        color = TextSlate100,
+                        color = colors.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
@@ -132,7 +132,7 @@ fun FirstUseGraceWindowDialog(
 
                     Text(
                         text = "Set how long your enclave stays unlocked after authenticating. You can change this anytime in Settings.",
-                        color = TextSlate400,
+                        color = colors.textSecondary,
                         fontSize = 13.sp,
                         textAlign = TextAlign.Center,
                         lineHeight = 18.sp,
@@ -194,7 +194,7 @@ fun FirstUseGraceWindowDialog(
                             .fillMaxWidth()
                             .height(52.dp)
                             .semantics { contentDescription = "Confirm and continue with ${selectedDuration.displayName}" },
-                        colors = ButtonDefaults.buttonColors(containerColor = EnclaveAccentViolet),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Text(
@@ -220,8 +220,9 @@ private fun AutoLockOptionCard(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    val borderColor = if (isSelected) EnclaveAccentViolet else BorderDark
-    val containerColor = if (isSelected) EnclaveAccentViolet.copy(alpha = 0.12f) else SurfaceCard
+    val colors = LocalEnclaveColors.current
+    val borderColor = if (isSelected) colors.accent else colors.border
+    val containerColor = if (isSelected) colors.accent.copy(alpha = 0.12f) else colors.well
 
     Card(
         modifier = Modifier
@@ -250,7 +251,7 @@ private fun AutoLockOptionCard(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isSelected) EnclaveAccentViolet else TextSlate400,
+                tint = if (isSelected) colors.accent else colors.textSecondary,
                 modifier = Modifier
                     .size(24.dp)
                     .padding(top = 2.dp)
@@ -265,7 +266,7 @@ private fun AutoLockOptionCard(
                 ) {
                     Text(
                         text = title,
-                        color = TextSlate100,
+                        color = colors.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -291,7 +292,7 @@ private fun AutoLockOptionCard(
 
                 Text(
                     text = description,
-                    color = TextSlate400,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 16.sp
                 )

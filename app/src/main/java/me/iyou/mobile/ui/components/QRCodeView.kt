@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
 import com.google.zxing.common.BitMatrix
-import me.iyou.mobile.ui.theme.PrimaryBlue
+import me.iyou.mobile.ui.theme.LocalEnclaveColors
 
 fun generateQrBitmap(content: String, sizePx: Int): Bitmap? {
     if (content.isEmpty() || sizePx <= 0) return null
@@ -73,7 +73,7 @@ fun QRCodeView(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            CircularProgressIndicator(color = PrimaryBlue)
+            CircularProgressIndicator(color = LocalEnclaveColors.current.accent)
         }
     }
 }

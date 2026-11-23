@@ -377,6 +377,10 @@ class EnclaveStore(
                 preferencesStore.saveAccentColor(intent.accent)
                 _state.value = _state.value.copy(accentColor = intent.accent)
             }
+            is EnclaveIntent.SetSyncAppIconToTheme -> {
+                preferencesStore.saveSyncAppIconToTheme(intent.enabled)
+                _state.value = _state.value.copy(syncAppIconToTheme = intent.enabled)
+            }
             is EnclaveIntent.SetBackgroundImage -> {
                 preferencesStore.saveBackgroundImageFilename(intent.filename)
                 _state.value = _state.value.copy(
@@ -802,6 +806,7 @@ class EnclaveStore(
         val pendingCount = homeSyncOutboxStore.listPendingItems().size
         val mode = seedStore.getUnlockMode()
         val storedCreds = credentialStore.listCredentials(includeExpired = false)
+        val syncAppIcon = preferencesStore.isSyncAppIconToTheme()
 
         if (!hasSeed && !_state.value.isDependentLeaf) {
             _state.value = _state.value.copy(
@@ -811,6 +816,7 @@ class EnclaveStore(
                 hasCompletedGraceWindowSetup = hasCompletedGraceSetup,
                 themeMode = theme,
                 accentColor = accent,
+                syncAppIconToTheme = syncAppIcon,
                 backgroundImageFilename = wallpaper,
                 pendingSyncCount = pendingCount,
                 storedCredentials = storedCreds,
@@ -832,6 +838,7 @@ class EnclaveStore(
                 hasCompletedGraceWindowSetup = hasCompletedGraceSetup,
                 themeMode = theme,
                 accentColor = accent,
+                syncAppIconToTheme = syncAppIcon,
                 backgroundImageFilename = wallpaper,
                 pendingSyncCount = pendingCount,
                 storedCredentials = storedCreds,

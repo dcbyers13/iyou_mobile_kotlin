@@ -74,6 +74,7 @@ fun MyContactQrDialog(
     val context = LocalContext.current
     val scrollState = rememberScrollState()
     val pillScrollState = rememberScrollState()
+    val colors = LocalEnclaveColors.current
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -82,13 +83,14 @@ fun MyContactQrDialog(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .background(CanvasDark)
-                .padding(20.dp)
+                .background(colors.canvas)
+                .padding(20.dp),
+            color = colors.canvas
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(CanvasDark)
+                    .background(colors.canvas)
                     .verticalScroll(scrollState),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -100,7 +102,7 @@ fun MyContactQrDialog(
                 ) {
                     Text(
                         text = "My Public Contact QR",
-                        color = TextSlate100,
+                        color = colors.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -108,9 +110,9 @@ fun MyContactQrDialog(
                         onClick = onDismiss,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(SurfaceDark)
+                            .background(colors.well)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSlate100)
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = colors.textPrimary)
                     }
                 }
 
@@ -126,9 +128,9 @@ fun MyContactQrDialog(
                     ) {
                         shareablePersonas.forEach { p ->
                             val isSelected = p.didKey == currentPersona.didKey
-                            val pillBorder = if (isSelected) PrimaryBlue else BorderDark
-                            val pillBg = if (isSelected) SurfaceCard else SurfaceDark
-                            val dotColor = if (p.level == 1) PrimaryBlue else Color(0xFF8B5CF6)
+                            val pillBorder = if (isSelected) colors.accent else colors.border
+                            val pillBg = if (isSelected) colors.card else colors.well
+                            val dotColor = if (p.level == 1) colors.accent else Color(0xFF8B5CF6)
 
                             Row(
                                 modifier = Modifier
@@ -148,7 +150,7 @@ fun MyContactQrDialog(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = p.label,
-                                    color = if (isSelected) TextSlate100 else TextSlate400,
+                                    color = if (isSelected) colors.textPrimary else colors.textSecondary,
                                     fontSize = 12.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                 )
@@ -161,9 +163,9 @@ fun MyContactQrDialog(
                 // Crisp High-Contrast QR Code Card
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+                    colors = CardDefaults.cardColors(containerColor = colors.card),
                     shape = RoundedCornerShape(20.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
                 ) {
                     Column(
                         modifier = Modifier
@@ -177,7 +179,7 @@ fun MyContactQrDialog(
 
                         Text(
                             text = currentPersona.label,
-                            color = TextSlate100,
+                            color = colors.textPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -186,19 +188,19 @@ fun MyContactQrDialog(
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = if (handle.startsWith("@")) handle else "@$handle",
-                                color = PrimaryBlue,
+                                color = colors.accent,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(PrimaryBlue.copy(alpha = 0.15f))
+                                    .background(colors.accent.copy(alpha = 0.15f))
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
 
                         Text(
                             text = "Level ${currentPersona.level} · Public Peer Anchor",
-                            color = PrimaryBlue,
+                            color = colors.accent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -207,7 +209,7 @@ fun MyContactQrDialog(
 
                         Text(
                             text = currentPersona.didKey,
-                            color = TextSlate400,
+                            color = colors.textSecondary,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             maxLines = 1
@@ -227,7 +229,7 @@ fun MyContactQrDialog(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (hasCopied) EmeraldGreen else PrimaryBlue
+                        containerColor = if (hasCopied) EmeraldGreen else colors.accent
                     ),
                     shape = RoundedCornerShape(12.dp)
                 ) {
@@ -249,7 +251,7 @@ fun MyContactQrDialog(
                 // Explanatory Subtitle
                 Text(
                     text = "Level 0 Root Anchor is permanently offline. Peers connect directly to your Level 1 public address.",
-                    color = TextSlate400,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 16.dp)

@@ -225,6 +225,46 @@ fun SettingsDialog(
 
                         Spacer(modifier = Modifier.height(16.dp))
 
+                        // Match App Icon to Accent
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Match App Icon to Accent",
+                                    color = colors.textPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Update the launcher icon to match your chosen accent palette",
+                                    color = colors.textSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Switch(
+                                checked = state.syncAppIconToTheme,
+                                onCheckedChange = { enabled ->
+                                    onIntent(EnclaveIntent.SetSyncAppIconToTheme(enabled))
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = colors.accent,
+                                    uncheckedThumbColor = colors.textSecondary,
+                                    uncheckedTrackColor = colors.well
+                                ),
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Match App Icon to Accent toggle, currently ${if (state.syncAppIconToTheme) "enabled" else "disabled"}"
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
                         // 3. Background Wallpaper
                         Text(
                             text = "BACKGROUND WALLPAPER",
@@ -307,8 +347,8 @@ fun SettingsDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Share Identity Card (Project Zero)", color = TextSlate100, fontSize = 13.sp)
-                        Icon(Icons.Default.Share, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(16.dp))
+                        Text("Share Identity Card (Project Zero)", color = colors.textPrimary, fontSize = 13.sp)
+                        Icon(Icons.Default.Share, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
                     }
                 }
 
@@ -460,7 +500,7 @@ fun SettingsDialog(
                         shape = RoundedCornerShape(10.dp),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
-                            if (state.unlockMode == mode) PrimaryBlue else BorderDark
+                            if (state.unlockMode == mode) colors.accent else colors.border
                         ),
                         onClick = {
                             if (!mode.requiresPassphrase) {
@@ -508,7 +548,7 @@ fun SettingsDialog(
                             onClick = { onIntent(EnclaveIntent.SetGraceWindow(gw)) },
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isSelected) PrimaryBlue else SurfaceDark
+                                containerColor = if (isSelected) colors.accent else colors.well
                             ),
                             shape = RoundedCornerShape(10.dp)
                         ) {
@@ -613,7 +653,7 @@ fun SettingsDialog(
                                 editingPersonaKey = p.didKey
                                 editingLabelText = p.label
                             }) {
-                                Text("Edit", color = PrimaryBlue, fontSize = 12.sp)
+                                Text("Edit", color = colors.accent, fontSize = 12.sp)
                             }
                         }
                     }
@@ -636,7 +676,7 @@ fun SettingsDialog(
                             }
                             editingPersonaKey = null
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text("Save Label")
@@ -781,19 +821,20 @@ fun PassphraseUnlockDialog(
     onDismiss: () -> Unit,
     onUnlock: (String) -> Unit
 ) {
+    val colors = LocalEnclaveColors.current
     var passphrase by remember { mutableStateOf("") }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+            colors = CardDefaults.cardColors(containerColor = colors.card),
             shape = RoundedCornerShape(20.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
                     text = "Unlock with Passphrase",
-                    color = TextSlate100,
+                    color = colors.textPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -817,8 +858,8 @@ fun PassphraseUnlockDialog(
                     OutlinedButton(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSlate400),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textSecondary),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
                     ) {
                         Text("Cancel")
                     }
@@ -826,7 +867,7 @@ fun PassphraseUnlockDialog(
                     Button(
                         onClick = { onUnlock(passphrase) },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent)
                     ) {
                         Text("Unlock")
                     }
@@ -841,12 +882,13 @@ fun ChallengeSuccessDialog(
     nextUrl: String?,
     onDismiss: () -> Unit
 ) {
+    val colors = LocalEnclaveColors.current
     Dialog(onDismissRequest = onDismiss) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+            colors = CardDefaults.cardColors(containerColor = colors.card),
             shape = RoundedCornerShape(20.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
@@ -860,7 +902,7 @@ fun ChallengeSuccessDialog(
 
                 Text(
                     text = "Your cryptographic Verifiable Presentation was accepted. Sovereign Tier promoted.",
-                    color = TextSlate100,
+                    color = colors.textPrimary,
                     fontSize = 13.sp
                 )
 
@@ -868,7 +910,7 @@ fun ChallengeSuccessDialog(
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = "Redirect Target: $url",
-                        color = TextSlate400,
+                        color = colors.textSecondary,
                         fontSize = 11.sp
                     )
                 }
@@ -878,7 +920,7 @@ fun ChallengeSuccessDialog(
                 Button(
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text("Done")

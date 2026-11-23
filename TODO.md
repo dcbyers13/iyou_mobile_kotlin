@@ -225,3 +225,27 @@
   - [x] Added **"Revoke Active Web Sessions"** kill-switch button in `SettingsScreen.kt` requiring confirmation before signing and broadcasting `kind: 24133` Nostr revocation events and queuing a `PendingSyncItem(kind = SESSION_REVOCATION)` into outbox.
 - [x] **Comprehensive Verification & Unit Tests:**
   - [x] `CredentialAndKillSwitchTest.kt` verifying `StoredCredential` parsing/expiry, `FileCredentialStore` persistence and Level 0 air-gap rejection, `DeepLinkRouter` `iyoucred://` import/present parsing, `DeterministicMockDidRustBridge` crypto guards, and `EnclaveStore` end-to-end MVI flow.
+
+---
+
+## Milestone 13: Full-App Accent Immersion & Dynamic Launcher Icon Switching (COMPLETE)
+- [x] **Full-App Accent Immersion (`:app` UI Audit & Migration):**
+  - [x] Audited and migrated all hardcoded `PrimaryBlue` / `0xFF2563EB` interactive buttons, confirm actions, links, checkmarks, and badges to `LocalEnclaveColors.current.accent` across all screens:
+    - [x] `VaultDashboardScreen.kt`: Active Signer card with subtle `colors.accent.copy(alpha = 0.10f)` ambient tint, `1.5.dp` `colors.accent.copy(alpha = 0.35f)` border highlight, and `ACTIVE SIGNER` eyebrow text; `QuickActionButton` primary container & non-primary icons; `SimpleModeCard` border, tier badge, hero icon tint, and handle badge; `+ New (L2)` and `+ New Persona (L2)` action buttons; `InlineMyContactQrPane`, `InlineContactsPane`, and `InlineDesktopPairingPane`.
+    - [x] `SettingsScreen.kt`: "Match App Icon to Accent" switch track tint, share identity card icon, grace window selection pills, persona label edit links and save buttons, passphrase unlock dialog buttons, and challenge completion buttons.
+    - [x] `MyContactQrDialog.kt`: persona switcher pills, QR card handle badge & level subtitle, and Copy Contact Link primary button.
+    - [x] `ContactsDialog.kt`: share identity card action, search input focus border, @handle badge, and Level 1 trust badge.
+    - [x] `ShareIdentityCardDialog.kt`: Level 0.5 Trusted Alliance card border & active title, persona selection checkboxes `checkedColor`, and Copy Disclosure Card primary button.
+    - [x] `VaultBackupDialog.kt`: tab switcher active container, export passphrase focused borders, encrypt & copy buttons, and restore passphrase focused borders.
+    - [x] `FirstUseGraceWindowDialog.kt`: replaced hardcoded `EnclaveAccentViolet` with dynamic `LocalEnclaveColors.current.accent`, option card border & ambient tint, and primary confirm action.
+    - [x] `ContactConfirmationDialog.kt`, `DisclosureCardClaimDialog.kt`, `ChallengeApprovalDialog.kt`, `AirlockInviteDialog.kt`, `OnboardingScreen.kt`, `QRScannerScreen.kt`, `QRCodeView.kt`, `DesktopPairingDialog.kt`, and `MainAppScreen.kt`.
+    - [x] Preserved strict security lock posture tokens: Emerald (`0xFF10B981`) for unlocked status, Amber (`0xFFF59E0B`) for locked status, and Crimson (`0xFFEF4444`) for Panic Lock and error states.
+- [x] **Dynamic Launcher Icon Switching (`<activity-alias>` & `PackageManager`):**
+  - [x] Sourced color-tinted triskelion icons from `../iyou_icons/` (`sovereign_violet.png`, `royal_indigo.png`, `emerald_green.png`, `oceanic_teal.png`, `golden_amber.png`, `ruby_rose.png`) and generated assets across all density buckets (`drawable/`, `mipmap-mdpi/`, `mipmap-hdpi/`, `mipmap-xhdpi/`, `mipmap-xxhdpi/`, `mipmap-xxxhdpi/`) plus `mipmap-anydpi-v26/` adaptive XML definitions.
+  - [x] Declared 6 `<activity-alias>` launcher components (`MainActivityViolet` [enabled=true default], `MainActivityIndigo`, `MainActivityEmerald`, `MainActivityTeal`, `MainActivityAmber`, `MainActivityRose`) targeting `.MainActivity` in `app/src/main/AndroidManifest.xml`.
+  - [x] Implemented `LauncherIconManager.kt` using `PackageManager.setComponentEnabledSetting` with `DONT_KILL_APP`.
+  - [x] Persisted `syncAppIconToTheme: Boolean` (default `true`) in `EnclavePreferencesStore` / `EnclaveViewState`, handled `EnclaveIntent.SetSyncAppIconToTheme`, and integrated reactive update in `MainActivity.kt`.
+  - [x] Added **"Match App Icon to Accent"** switch in `SettingsScreen.kt` under Appearance & Personalization.
+- [x] **Verification & Unit Tests:**
+  - [x] `testSyncAppIconToThemePreferencesAndIntent` in `MultiModeUnlockAndSettingsTest.kt` verifying preferences persistence and MVI intent dispatching.
+  - [x] All 7 Rust UniFFI cryptographic test suites passed (`cargo test`).

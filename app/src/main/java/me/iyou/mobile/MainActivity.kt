@@ -65,6 +65,14 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
+            LaunchedEffect(state.accentColor, state.syncAppIconToTheme) {
+                LauncherIconManager.updateLauncherIcon(
+                    context = this@MainActivity,
+                    accentColor = state.accentColor,
+                    syncEnabled = state.syncAppIconToTheme
+                )
+            }
+
             IyouTheme(
                 themeMode = state.themeMode,
                 accentColor = state.accentColor

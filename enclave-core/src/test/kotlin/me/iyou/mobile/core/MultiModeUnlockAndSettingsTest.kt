@@ -243,4 +243,45 @@ class MultiModeUnlockAndSettingsTest {
         assertEquals(null, s.backgroundImageFilename)
         assertEquals("Wallpaper Cleared", s.statusMessage)
     }
+
+    @Test
+    fun testSyncAppIconToThemePreferencesAndIntent() = runBlocking {
+        // 1. FileEnclavePreferencesStore persistence
+        val tempPrefsFile = File.createTempFile("prefs_icon_sync", ".json")
+        tempPrefsFile.deleteOnExit()
+        val filePrefs = FileEnclavePreferencesStore(tempPrefsFile)
+
+        // Default should be true
+        assertTrue(filePrefs.loadSyncAppIconToTheme())
+
+        // Save false and verify reload
+        filePrefs.saveSyncAppIconToTheme(false)
+        assertFalse(filePrefs.loadSyncAppIconToTheme())
+
+        val reloadedPrefs = FileEnclavePreferencesStore(tempPrefsFile)
+        assertFalse(reloadedPrefs.loadSyncAppIconToTheme())
+
+        // 2. EnclaveStore integration
+        val prefs = InMemoryEnclavePreferencesStore()
+        val store = EnclaveStore(
+            preferencesStore = prefs
+        )
+
+        // Bootstrap: default syncAppIconToTheme is true
+        store.dispatch(EnclaveIntent.Bootstrap)
+        var s = store.getState()
+        assertTrue(s.syncAppIconToTheme)
+
+        // Dispatch SetSyncAppIconToTheme(false)
+        store.dispatch(EnclaveIntent.SetSyncAppIconToTheme(false))
+        s = store.getState()
+        assertFalse(s.syncAppIconToTheme)
+        assertFalse(prefs.loadSyncAppIconToTheme())
+
+        // Dispatch SetSyncAppIconToTheme(true)
+        store.dispatch(EnclaveIntent.SetSyncAppIconToTheme(true))
+        s = store.getState()
+        assertTrue(s.syncAppIconToTheme)
+        assertTrue(prefs.loadSyncAppIconToTheme())
+    }
 }

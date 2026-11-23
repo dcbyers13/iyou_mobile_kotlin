@@ -73,6 +73,7 @@ fun ShareIdentityCardDialog(
 
     val context = LocalContext.current
     val scrollState = rememberScrollState()
+    val colors = LocalEnclaveColors.current
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -81,13 +82,14 @@ fun ShareIdentityCardDialog(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .background(CanvasDark)
-                .padding(20.dp)
+                .background(colors.canvas)
+                .padding(20.dp),
+            color = colors.canvas
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(CanvasDark)
+                    .background(colors.canvas)
                     .verticalScroll(scrollState),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -99,7 +101,7 @@ fun ShareIdentityCardDialog(
                 ) {
                     Text(
                         text = "Share Identity Card",
-                        color = TextSlate100,
+                        color = colors.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -107,9 +109,9 @@ fun ShareIdentityCardDialog(
                         onClick = onDismiss,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(SurfaceDark)
+                            .background(colors.well)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSlate100)
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = colors.textPrimary)
                     }
                 }
 
@@ -167,25 +169,25 @@ fun ShareIdentityCardDialog(
                             .weight(1f)
                             .clickable { trustTier = "Level0_5" },
                         colors = CardDefaults.cardColors(
-                            containerColor = if (isL05) Color(0xFF1E293B) else SurfaceDark
+                            containerColor = if (isL05) colors.card else colors.well
                         ),
                         shape = RoundedCornerShape(12.dp),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
-                            if (isL05) PrimaryBlue else BorderDark
+                            if (isL05) colors.accent else colors.border
                         )
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(
                                 "Trusted Alliance",
-                                color = if (isL05) PrimaryBlue else TextSlate100,
+                                color = if (isL05) colors.accent else colors.textPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 "Level 0.5 selective disclosure",
-                                color = TextSlate400,
+                                color = colors.textSecondary,
                                 fontSize = 10.sp
                             )
                         }
@@ -211,7 +213,7 @@ fun ShareIdentityCardDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(SurfaceDark)
+                            .background(colors.well)
                             .clickable {
                                 selectedIndices = if (isChecked) {
                                     if (selectedIndices.size > 1) selectedIndices - p.index else selectedIndices
@@ -225,12 +227,12 @@ fun ShareIdentityCardDialog(
                         Checkbox(
                             checked = isChecked,
                             onCheckedChange = null,
-                            colors = CheckboxDefaults.colors(checkedColor = PrimaryBlue)
+                            colors = CheckboxDefaults.colors(checkedColor = colors.accent)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
-                            Text(p.label, color = TextSlate100, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Index ${p.index} · ${p.didKey.take(16)}...", color = TextSlate400, fontSize = 10.sp)
+                            Text(p.label, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Index ${p.index} · ${p.didKey.take(16)}...", color = colors.textSecondary, fontSize = 10.sp)
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -275,7 +277,7 @@ fun ShareIdentityCardDialog(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (hasCopied) EmeraldGreen else PrimaryBlue
+                            containerColor = if (hasCopied) EmeraldGreen else colors.accent
                         ),
                         shape = RoundedCornerShape(12.dp)
                     ) {

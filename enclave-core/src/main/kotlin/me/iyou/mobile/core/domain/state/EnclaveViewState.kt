@@ -52,7 +52,8 @@ data class EnclaveViewState(
     val pendingCredentialPresentation: CredentialPresentationRequest? = null,
     val storedCredentials: List<StoredCredential> = emptyList(),
     val isRevokingSessions: Boolean = false,
-    val sessionRevokeSuccess: Boolean = false
+    val sessionRevokeSuccess: Boolean = false,
+    val syncAppIconToTheme: Boolean = true
 ) {
     val personas: List<Persona>
         get() = availablePersonas

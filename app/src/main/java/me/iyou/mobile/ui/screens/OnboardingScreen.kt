@@ -24,10 +24,12 @@ fun OnboardingScreen(
     onInitialize: () -> Unit,
     onLinkDesktop: () -> Unit
 ) {
+    val colors = LocalEnclaveColors.current
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(CanvasDark)
+            .background(colors.canvas)
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -36,7 +38,7 @@ fun OnboardingScreen(
             modifier = Modifier
                 .size(72.dp)
                 .clip(CircleShape)
-                .background(PrimaryBlue),
+                .background(colors.accent),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -51,7 +53,7 @@ fun OnboardingScreen(
 
         Text(
             text = "iyou_",
-            color = TextSlate100,
+            color = colors.textPrimary,
             fontSize = 32.sp,
             fontWeight = FontWeight.Bold
         )
@@ -60,7 +62,7 @@ fun OnboardingScreen(
 
         Text(
             text = "Sovereign Pocket Enclave & Air-Gapped Key Custody",
-            color = TextSlate400,
+            color = colors.textSecondary,
             fontSize = 14.sp,
             textAlign = TextAlign.Center
         )
@@ -72,7 +74,7 @@ fun OnboardingScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
             shape = RoundedCornerShape(14.dp)
         ) {
             Icon(Icons.Default.Add, contentDescription = null)

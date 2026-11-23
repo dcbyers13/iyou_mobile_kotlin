@@ -42,6 +42,8 @@ fun ContactsDialog(
         }
     }
 
+    val colors = LocalEnclaveColors.current
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -49,13 +51,14 @@ fun ContactsDialog(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .background(CanvasDark)
-                .padding(20.dp)
+                .background(colors.canvas)
+                .padding(20.dp),
+            color = colors.canvas
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(CanvasDark)
+                    .background(colors.canvas)
             ) {
                 // Header
                 Row(
@@ -65,7 +68,7 @@ fun ContactsDialog(
                 ) {
                     Text(
                         text = "Peer Contacts (${contacts.size})",
-                        color = TextSlate100,
+                        color = colors.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -74,17 +77,17 @@ fun ContactsDialog(
                             onClick = onShareIdentityCard,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(SurfaceDark)
+                                .background(colors.well)
                         ) {
-                            Icon(Icons.Default.Share, contentDescription = "Share Identity Card", tint = PrimaryBlue)
+                            Icon(Icons.Default.Share, contentDescription = "Share Identity Card", tint = colors.accent)
                         }
                         IconButton(
                             onClick = onDismiss,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(SurfaceDark)
+                                .background(colors.well)
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSlate100)
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = colors.textPrimary)
                         }
                     }
                 }
@@ -99,10 +102,10 @@ fun ContactsDialog(
                     placeholder = { Text("Search by name or DID…") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PrimaryBlue,
-                        unfocusedBorderColor = BorderDark,
-                        focusedTextColor = TextSlate100,
-                        unfocusedTextColor = TextSlate100
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.border,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary
                     ),
                     shape = RoundedCornerShape(10.dp)
                 )
@@ -147,11 +150,12 @@ fun ContactCardItem(
     contact: PeerContact,
     onRevoke: () -> Unit
 ) {
+    val colors = LocalEnclaveColors.current
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+        colors = CardDefaults.cardColors(containerColor = colors.card),
         shape = RoundedCornerShape(12.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+        border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -162,7 +166,7 @@ fun ContactCardItem(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = contact.displayName,
-                        color = TextSlate100,
+                        color = colors.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -170,12 +174,12 @@ fun ContactCardItem(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (handle.startsWith("@")) handle else "@$handle",
-                            color = PrimaryBlue,
+                            color = colors.accent,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(PrimaryBlue.copy(alpha = 0.15f))
+                                .background(colors.accent.copy(alpha = 0.15f))
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
@@ -185,7 +189,7 @@ fun ContactCardItem(
                     val badgeColor = when (contact.trustLevel) {
                         PeerTrustLevel.LEVEL0 -> Color(0xFFA855F7)
                         PeerTrustLevel.LEVEL0_5 -> Color(0xFFF59E0B)
-                        PeerTrustLevel.LEVEL1 -> PrimaryBlue
+                        PeerTrustLevel.LEVEL1 -> colors.accent
                     }
                     Text(
                         text = contact.trustLevel.badge,

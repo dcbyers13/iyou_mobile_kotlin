@@ -98,6 +98,8 @@ fun QRScannerDialog(
         }
     }
 
+    val colors = LocalEnclaveColors.current
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -105,7 +107,7 @@ fun QRScannerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(CanvasDark)
+                .background(colors.canvas)
                 .onKeyEvent { event ->
                     if (event.key == Key.Escape) {
                         onDismiss()
@@ -143,7 +145,7 @@ fun QRScannerDialog(
                 modifier = Modifier
                     .size(260.dp)
                     .align(Alignment.Center)
-                    .border(2.dp, PrimaryBlue, RoundedCornerShape(16.dp))
+                    .border(2.dp, colors.accent, RoundedCornerShape(16.dp))
             )
 
             // Top bar
@@ -226,7 +228,7 @@ fun QRScannerDialog(
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text("Process Input")

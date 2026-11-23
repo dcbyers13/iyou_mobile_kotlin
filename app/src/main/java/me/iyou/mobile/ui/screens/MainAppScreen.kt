@@ -37,6 +37,7 @@ fun MainAppScreen(
     var showMyQr by remember { mutableStateOf(false) }
     var showContacts by remember { mutableStateOf(false) }
     var showShareIdentityCard by remember { mutableStateOf(false) }
+    val colors = LocalEnclaveColors.current
     var showVaultBackup by remember { mutableStateOf(false) }
     var showPassphraseUnlock by remember { mutableStateOf(false) }
     var showCreatePersonaDialog by remember { mutableStateOf(false) }
@@ -49,7 +50,7 @@ fun MainAppScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = PrimaryBlue)
+                    CircularProgressIndicator(color = colors.accent)
                 }
             }
             is EnclaveStatus.Uninitialized -> {
@@ -225,10 +226,10 @@ fun MainAppScreen(
                                     } else false
                                 },
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = PrimaryBlue,
-                                unfocusedBorderColor = BorderDark,
-                                focusedTextColor = TextSlate100,
-                                unfocusedTextColor = TextSlate100
+                                focusedBorderColor = colors.accent,
+                                unfocusedBorderColor = colors.border,
+                                focusedTextColor = colors.textPrimary,
+                                unfocusedTextColor = colors.textPrimary
                             )
                         )
                         Spacer(modifier = Modifier.height(18.dp))
@@ -239,7 +240,7 @@ fun MainAppScreen(
                             OutlinedButton(
                                 onClick = { showCreatePersonaDialog = false },
                                 modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSlate400),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textSecondary),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text("Cancel")
@@ -250,7 +251,7 @@ fun MainAppScreen(
                                     onIntent(EnclaveIntent.CreateContextualPersona(newPersonaLabelInput.ifBlank { null }))
                                 },
                                 modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text("Create")

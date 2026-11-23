@@ -21,14 +21,16 @@ fun ContactConfirmationDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = LocalEnclaveColors.current
+
     Dialog(onDismissRequest = onDismiss) {
         Card(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+            colors = CardDefaults.cardColors(containerColor = colors.card),
             shape = RoundedCornerShape(16.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
         ) {
             Column(
                 modifier = Modifier
@@ -38,7 +40,7 @@ fun ContactConfirmationDialog(
             ) {
                 Text(
                     text = "Add Peer Contact?",
-                    color = TextSlate100,
+                    color = colors.textPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -47,7 +49,7 @@ fun ContactConfirmationDialog(
 
                 Text(
                     text = "Add ${proposal.name} as Level 1 Peer?",
-                    color = PrimaryBlue,
+                    color = colors.accent,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -56,7 +58,7 @@ fun ContactConfirmationDialog(
 
                 Text(
                     text = proposal.did,
-                    color = TextSlate400,
+                    color = colors.textSecondary,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 2
@@ -71,7 +73,7 @@ fun ContactConfirmationDialog(
                     OutlinedButton(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSlate400),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textSecondary),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text("Cancel")
@@ -80,7 +82,7 @@ fun ContactConfirmationDialog(
                     Button(
                         onClick = onConfirm,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text("Add Peer")

@@ -41,6 +41,7 @@ fun VaultBackupDialog(
     var selectedTab by remember { mutableStateOf(0) } // 0 = Export, 1 = Restore
     val context = LocalContext.current
     val scrollState = rememberScrollState()
+    val colors = LocalEnclaveColors.current
 
     // Export state
     var exportPassphrase by remember { mutableStateOf("") }
@@ -62,13 +63,14 @@ fun VaultBackupDialog(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .background(CanvasDark)
-                .padding(20.dp)
+                .background(colors.canvas)
+                .padding(20.dp),
+            color = colors.canvas
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(CanvasDark)
+                    .background(colors.canvas)
                     .verticalScroll(scrollState),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -80,7 +82,7 @@ fun VaultBackupDialog(
                 ) {
                     Text(
                         text = "Backup & Migration",
-                        color = TextSlate100,
+                        color = colors.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -88,9 +90,9 @@ fun VaultBackupDialog(
                         onClick = onDismiss,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(SurfaceDark)
+                            .background(colors.well)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSlate100)
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = colors.textPrimary)
                     }
                 }
 
@@ -105,7 +107,7 @@ fun VaultBackupDialog(
                         onClick = { selectedTab = 0 },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (selectedTab == 0) PrimaryBlue else SurfaceDark
+                            containerColor = if (selectedTab == 0) colors.accent else colors.well
                         ),
                         shape = RoundedCornerShape(10.dp)
                     ) {
@@ -115,7 +117,7 @@ fun VaultBackupDialog(
                         onClick = { selectedTab = 1 },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (selectedTab == 1) PrimaryBlue else SurfaceDark
+                            containerColor = if (selectedTab == 1) colors.accent else colors.well
                         ),
                         shape = RoundedCornerShape(10.dp)
                     ) {
@@ -145,10 +147,10 @@ fun VaultBackupDialog(
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = PrimaryBlue,
-                            unfocusedBorderColor = BorderDark,
-                            focusedTextColor = TextSlate100,
-                            unfocusedTextColor = TextSlate100
+                            focusedBorderColor = colors.accent,
+                            unfocusedBorderColor = colors.border,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary
                         )
                     )
 
@@ -162,10 +164,10 @@ fun VaultBackupDialog(
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = PrimaryBlue,
-                            unfocusedBorderColor = BorderDark,
-                            focusedTextColor = TextSlate100,
-                            unfocusedTextColor = TextSlate100
+                            focusedBorderColor = colors.accent,
+                            unfocusedBorderColor = colors.border,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary
                         )
                     )
 
@@ -190,7 +192,7 @@ fun VaultBackupDialog(
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                         shape = RoundedCornerShape(12.dp),
                         enabled = exportPassphrase.length >= 6 && exportPassphrase == confirmPassphrase
                     ) {
@@ -207,9 +209,9 @@ fun VaultBackupDialog(
 
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+                            colors = CardDefaults.cardColors(containerColor = colors.card),
                             shape = RoundedCornerShape(16.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+                            border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -223,7 +225,7 @@ fun VaultBackupDialog(
 
                                 Text(
                                     text = "Phone-to-Phone Transfer QR",
-                                    color = TextSlate100,
+                                    color = colors.textPrimary,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -232,7 +234,7 @@ fun VaultBackupDialog(
 
                                 Text(
                                     text = "Scan from another device running iyou_mobile or save the armored .iyoubackup payload.",
-                                    color = TextSlate400,
+                                    color = colors.textSecondary,
                                     fontSize = 11.sp
                                 )
                             }
@@ -249,7 +251,7 @@ fun VaultBackupDialog(
                             },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (hasCopiedExport) EmeraldGreen else PrimaryBlue
+                                containerColor = if (hasCopiedExport) EmeraldGreen else colors.accent
                             ),
                             shape = RoundedCornerShape(12.dp)
                         ) {
@@ -266,7 +268,7 @@ fun VaultBackupDialog(
                     // Restore Section
                     Text(
                         text = "RESTORE VAULT FROM BACKUP",
-                        color = TextSlate400,
+                        color = colors.textSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.fillMaxWidth()
@@ -282,10 +284,10 @@ fun VaultBackupDialog(
                             .height(120.dp),
                         label = { Text("Paste Armored .iyoubackup Payload") },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = PrimaryBlue,
-                            unfocusedBorderColor = BorderDark,
-                            focusedTextColor = TextSlate100,
-                            unfocusedTextColor = TextSlate100
+                            focusedBorderColor = colors.accent,
+                            unfocusedBorderColor = colors.border,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary
                         )
                     )
 
@@ -299,10 +301,10 @@ fun VaultBackupDialog(
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = PrimaryBlue,
-                            unfocusedBorderColor = BorderDark,
-                            focusedTextColor = TextSlate100,
-                            unfocusedTextColor = TextSlate100
+                            focusedBorderColor = colors.accent,
+                            unfocusedBorderColor = colors.border,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary
                         )
                     )
 

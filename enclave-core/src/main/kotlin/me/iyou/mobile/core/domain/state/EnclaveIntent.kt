@@ -51,6 +51,7 @@ sealed class EnclaveIntent {
     }
     data class SetThemeMode(val mode: EnclaveThemeMode) : EnclaveIntent()
     data class SetAccentColor(val accent: EnclaveAccentColor) : EnclaveIntent()
+    data class SetSyncAppIconToTheme(val enabled: Boolean) : EnclaveIntent()
     data class SetBackgroundImage(val filename: String) : EnclaveIntent()
     data class SetBackgroundImageData(val bytes: ByteArray) : EnclaveIntent()
     object ClearBackgroundImage : EnclaveIntent()

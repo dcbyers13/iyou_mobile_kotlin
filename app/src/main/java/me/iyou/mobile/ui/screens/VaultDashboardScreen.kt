@@ -211,9 +211,9 @@ fun VaultDashboardScreen(
                                 enabled = state.isUnlocked,
                                 modifier = Modifier.semantics { contentDescription = "Create new contextual persona" }
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp), tint = PrimaryBlue)
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.accent)
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("+ New (L2)", color = PrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("+ New (L2)", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -419,9 +419,9 @@ fun VaultDashboardScreen(
                                 enabled = state.isUnlocked,
                                 modifier = Modifier.semantics { contentDescription = "Create new contextual persona" }
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp), tint = PrimaryBlue)
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.accent)
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("+ New Persona (L2)", color = PrimaryBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("+ New Persona (L2)", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -499,6 +499,8 @@ fun DashboardHeader(
         else -> Color(0xFFF59E0B) to "Enclave Locked"
     }
 
+    val colors = LocalEnclaveColors.current
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -509,7 +511,7 @@ fun DashboardHeader(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(PrimaryBlue),
+                    .background(colors.accent),
                 contentAlignment = Alignment.Center
             ) {
                 Text("iy", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -658,6 +660,7 @@ fun AccessibleGraceWindowSelector(
     onSelect: (GraceWindowDuration) -> Void? = null,
     onSelectGw: (GraceWindowDuration) -> Unit = {}
 ) {
+    val colors = LocalEnclaveColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -673,14 +676,14 @@ fun AccessibleGraceWindowSelector(
                     .semantics {
                         contentDescription = "${gw.displayName}, ${if (isSelected) "selected" else "not selected"}"
                     },
-                color = if (isSelected) PrimaryBlue else SurfaceDark,
-                border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) PrimaryBlue else BorderDark),
+                color = if (isSelected) colors.accent else colors.card,
+                border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) colors.accent else colors.border),
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Text(
                     text = gw.displayName.substringBefore(" ("),
                     fontSize = 12.sp,
-                    color = TextSlate100,
+                    color = if (isSelected) Color.White else colors.textPrimary,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                 )
@@ -735,17 +738,18 @@ fun InlineMyContactQrPane(
             ) {
                 shareablePersonas.forEach { p ->
                     val isSelected = p.didKey == currentPersona.didKey
+                    val colors = LocalEnclaveColors.current
                     Surface(
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
                             .clickable { selectedPersonaDid = p.didKey },
-                        color = if (isSelected) SurfaceCard else SurfaceDark,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) PrimaryBlue else BorderDark),
+                        color = if (isSelected) colors.card else colors.well,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) colors.accent else colors.border),
                         shape = RoundedCornerShape(20.dp)
                     ) {
                         Text(
                             p.label,
-                            color = if (isSelected) TextSlate100 else TextSlate400,
+                            color = if (isSelected) colors.textPrimary else colors.textSecondary,
                             fontSize = 12.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
@@ -756,11 +760,12 @@ fun InlineMyContactQrPane(
             Spacer(modifier = Modifier.height(18.dp))
         }
 
+        val colors = LocalEnclaveColors.current
         Card(
             modifier = Modifier.widthIn(max = 340.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+            colors = CardDefaults.cardColors(containerColor = colors.card),
             shape = RoundedCornerShape(20.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(24.dp),
@@ -768,26 +773,26 @@ fun InlineMyContactQrPane(
             ) {
                 QRCodeView(content = contactUri, sizeDp = 220.dp)
                 Spacer(modifier = Modifier.height(16.dp))
-                Text(currentPersona.label, color = TextSlate100, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(currentPersona.label, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 currentPersona.handle?.let { handle ->
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = if (handle.startsWith("@")) handle else "@$handle",
-                        color = PrimaryBlue,
+                        color = colors.accent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(PrimaryBlue.copy(alpha = 0.15f))
+                            .background(colors.accent.copy(alpha = 0.15f))
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
-                Text("Level ${currentPersona.level} • Sovereign Public Anchor", color = PrimaryBlue, fontSize = 12.sp)
+                Text("Level ${currentPersona.level} • Sovereign Public Anchor", color = colors.accent, fontSize = 12.sp)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     currentPersona.didKey,
-                    color = TextSlate400,
+                    color = colors.textSecondary,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
@@ -806,7 +811,7 @@ fun InlineMyContactQrPane(
                 hasCopied = true
             },
             modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = if (hasCopied) EmeraldGreen else PrimaryBlue),
+            colors = ButtonDefaults.buttonColors(containerColor = if (hasCopied) EmeraldGreen else colors.accent),
             shape = RoundedCornerShape(12.dp)
         ) {
             Icon(if (hasCopied) Icons.Default.Check else Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -829,19 +834,21 @@ fun InlineContactsPane(
         else contacts.filter { it.displayName.contains(searchQuery, ignoreCase = true) || it.peerId.contains(searchQuery, ignoreCase = true) }
     }
 
+    val colors = LocalEnclaveColors.current
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Sovereign Peer Contacts (${contacts.size})", color = TextSlate100, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("Sovereign Peer Contacts (${contacts.size})", color = colors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconButton(onClick = onShareCard, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(SurfaceDark)) {
-                    Icon(Icons.Default.Share, contentDescription = "Share Identity Card", tint = PrimaryBlue)
+                IconButton(onClick = onShareCard, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(colors.well)) {
+                    Icon(Icons.Default.Share, contentDescription = "Share Identity Card", tint = colors.accent)
                 }
-                IconButton(onClick = onClose, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(SurfaceDark)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close Detail Pane", tint = TextSlate100)
+                IconButton(onClick = onClose, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(colors.well)) {
+                    Icon(Icons.Default.Close, contentDescription = "Close Detail Pane", tint = colors.textPrimary)
                 }
             }
         }
@@ -855,10 +862,10 @@ fun InlineContactsPane(
             placeholder = { Text("Search by name or DID…") },
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = PrimaryBlue,
-                unfocusedBorderColor = BorderDark,
-                focusedTextColor = TextSlate100,
-                unfocusedTextColor = TextSlate100
+                focusedBorderColor = colors.accent,
+                unfocusedBorderColor = colors.border,
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary
             )
         )
 
@@ -961,6 +968,8 @@ fun InlineDesktopPairingPane(
     onPairClick: () -> Unit,
     onClose: () -> Unit
 ) {
+    val colors = LocalEnclaveColors.current
+
     Column(
         modifier = Modifier.fillMaxSize().padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -970,19 +979,19 @@ fun InlineDesktopPairingPane(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Desktop Enclave Pairing", color = TextSlate100, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            IconButton(onClick = onClose, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(SurfaceDark)) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSlate100)
+            Text("Desktop Enclave Pairing", color = colors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            IconButton(onClick = onClose, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(colors.well)) {
+                Icon(Icons.Default.Close, contentDescription = "Close", tint = colors.textPrimary)
             }
         }
         Spacer(modifier = Modifier.height(24.dp))
-        Icon(Icons.Default.Link, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(64.dp))
+        Icon(Icons.Default.Link, contentDescription = null, tint = colors.accent, modifier = Modifier.size(64.dp))
         Spacer(modifier = Modifier.height(16.dp))
-        Text("Scan Desktop Pairing QR Code", color = TextSlate100, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("Scan Desktop Pairing QR Code", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(8.dp))
-        Text("On your computer running iyou_home, open Link Mobile Enclave and scan the QR code.", color = TextSlate400, fontSize = 12.sp, textAlign = TextAlign.Center)
+        Text("On your computer running iyou_home, open Link Mobile Enclave and scan the QR code.", color = colors.textSecondary, fontSize = 12.sp, textAlign = TextAlign.Center)
         Spacer(modifier = Modifier.height(24.dp))
-        Button(onClick = onPairClick, colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue), shape = RoundedCornerShape(12.dp)) {
+        Button(onClick = onPairClick, colors = ButtonDefaults.buttonColors(containerColor = colors.accent), shape = RoundedCornerShape(12.dp)) {
             Text("Launch Pairing Flow")
         }
     }
@@ -1069,11 +1078,12 @@ fun SimpleModeCard(
                             )
                         }
                     },
-                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+                val colors = LocalEnclaveColors.current
+                colors = CardDefaults.cardColors(containerColor = colors.card),
                 shape = RoundedCornerShape(16.dp),
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
-                    if (isSelected) PrimaryBlue.copy(alpha = 0.5f) else BorderDark
+                    if (isSelected) colors.accent.copy(alpha = 0.5f) else colors.border
                 )
             ) {
                 Column(
@@ -1085,13 +1095,13 @@ fun SimpleModeCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) PrimaryBlue.copy(alpha = 0.15f) else SurfaceDark)
-                            .border(1.dp, if (isSelected) PrimaryBlue.copy(alpha = 0.4f) else BorderDark, RoundedCornerShape(10.dp))
+                            .background(if (isSelected) colors.accent.copy(alpha = 0.15f) else colors.well)
+                            .border(1.dp, if (isSelected) colors.accent.copy(alpha = 0.4f) else colors.border, RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = tierText,
-                            color = if (isSelected) PrimaryBlue else TextSlate400,
+                            color = if (isSelected) colors.accent else colors.textSecondary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -1102,7 +1112,7 @@ fun SimpleModeCard(
                     Icon(
                         imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.AccountCircle,
                         contentDescription = null,
-                        tint = if (isSelected) PrimaryBlue else TextSlate400,
+                        tint = if (isSelected) colors.accent else colors.textSecondary,
                         modifier = Modifier.size(60.dp)
                     )
 
@@ -1110,7 +1120,7 @@ fun SimpleModeCard(
 
                     Text(
                         text = persona.label,
-                        color = TextSlate100,
+                        color = colors.textPrimary,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -1121,12 +1131,12 @@ fun SimpleModeCard(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = if (handle.startsWith("@")) handle else "@$handle",
-                            color = PrimaryBlue,
+                            color = colors.accent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(PrimaryBlue.copy(alpha = 0.15f))
+                                .background(colors.accent.copy(alpha = 0.15f))
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
@@ -1285,15 +1295,16 @@ fun QuickActionButton(
     isPrimary: Boolean = false,
     contentDescription: String = label
 ) {
+    val colors = LocalEnclaveColors.current
     Button(
         onClick = onClick,
         modifier = modifier
             .height(56.dp)
             .semantics { this.contentDescription = contentDescription },
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (isPrimary) PrimaryBlue else SurfaceDark
+            containerColor = if (isPrimary) colors.accent else colors.card
         ),
-        border = if (isPrimary) null else androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
+        border = if (isPrimary) null else androidx.compose.foundation.BorderStroke(1.dp, colors.border),
         shape = RoundedCornerShape(12.dp),
         contentPadding = PaddingValues(4.dp)
     ) {
@@ -1304,13 +1315,13 @@ fun QuickActionButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isPrimary) Color.White else PrimaryBlue,
+                tint = if (isPrimary) Color.White else colors.accent,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = label,
-                color = TextSlate100,
+                color = colors.textPrimary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -1334,24 +1345,39 @@ fun ActivePersonaCard(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = colors.card),
         shape = RoundedCornerShape(16.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, colors.accent.copy(alpha = 0.35f))
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.accent.copy(alpha = 0.10f))
+                .padding(18.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    color = if (isUnlocked) EmeraldGreen.copy(alpha = 0.15f) else WarningYellow.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(6.dp)
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        color = if (isUnlocked) EmeraldGreen.copy(alpha = 0.15f) else WarningYellow.copy(alpha = 0.15f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = if (isUnlocked) "UNLOCKED" else "LOCKED",
+                            color = if (isUnlocked) EmeraldGreen else WarningYellow,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isUnlocked) "UNLOCKED" else "LOCKED",
-                        color = if (isUnlocked) EmeraldGreen else WarningYellow,
+                        text = "ACTIVE SIGNER",
+                        color = colors.accent,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        letterSpacing = 1.sp
                     )
                 }
 

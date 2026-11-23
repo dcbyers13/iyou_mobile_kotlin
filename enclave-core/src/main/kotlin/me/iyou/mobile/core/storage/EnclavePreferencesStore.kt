@@ -27,6 +27,8 @@ interface EnclavePreferencesStore {
     suspend fun saveBackgroundImageFilename(filename: String?) {}
     suspend fun saveBackgroundImageData(bytes: ByteArray): String? = null
     suspend fun clearBackgroundImage() {}
+    suspend fun isSyncAppIconToTheme(): Boolean = true
+    suspend fun saveSyncAppIconToTheme(enabled: Boolean) {}
 }
 
 @Serializable
@@ -42,7 +44,9 @@ data class EnclavePreferencesModel(
     @SerialName("accent_color")
     val accentColor: EnclaveAccentColor = EnclaveAccentColor.VIOLET,
     @SerialName("background_image_filename")
-    val backgroundImageFilename: String? = null
+    val backgroundImageFilename: String? = null,
+    @SerialName("sync_app_icon_to_theme")
+    val syncAppIconToTheme: Boolean = true
 )
 
 class InMemoryEnclavePreferencesStore(
@@ -51,7 +55,8 @@ class InMemoryEnclavePreferencesStore(
     private var graceWindowSetupCompleted: Boolean = false,
     private var themeMode: EnclaveThemeMode = EnclaveThemeMode.OBSIDIAN_DARK,
     private var accentColor: EnclaveAccentColor = EnclaveAccentColor.VIOLET,
-    private var backgroundImageFilename: String? = null
+    private var backgroundImageFilename: String? = null,
+    private var syncAppIconToTheme: Boolean = true
 ) : EnclavePreferencesStore {
     private val mutex = Mutex()
     private val inMemoryWallpaperBytes = mutableMapOf<String, ByteArray>()
@@ -107,6 +112,12 @@ class InMemoryEnclavePreferencesStore(
     override suspend fun clearBackgroundImage() = mutex.withLock {
         backgroundImageFilename = null
         inMemoryWallpaperBytes.clear()
+    }
+
+    override suspend fun isSyncAppIconToTheme(): Boolean = mutex.withLock { syncAppIconToTheme }
+
+    override suspend fun saveSyncAppIconToTheme(enabled: Boolean) = mutex.withLock {
+        syncAppIconToTheme = enabled
     }
 }
 
@@ -201,6 +212,15 @@ class FileEnclavePreferencesStore(
             }
         }
         saveModel(loadModel().copy(backgroundImageFilename = null))
+    }
+
+    override suspend fun isSyncAppIconToTheme(): Boolean = mutex.withLock {
+        loadModel().syncAppIconToTheme
+    }
+
+    override suspend fun saveSyncAppIconToTheme(enabled: Boolean) = mutex.withLock {
+        val current = loadModel()
+        saveModel(current.copy(syncAppIconToTheme = enabled))
     }
 
     private fun loadModel(): EnclavePreferencesModel {

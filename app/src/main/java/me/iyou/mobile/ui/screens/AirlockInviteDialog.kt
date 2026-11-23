@@ -19,17 +19,19 @@ fun AirlockInviteDialog(
     onRedeem: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = LocalEnclaveColors.current
+
     Dialog(onDismissRequest = onDismiss) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+            colors = CardDefaults.cardColors(containerColor = colors.card),
             shape = RoundedCornerShape(20.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
                     text = "RFC-002 Sovereign Airlock Invite",
-                    color = TextSlate100,
+                    color = colors.textPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -38,14 +40,14 @@ fun AirlockInviteDialog(
 
                 Text(
                     text = "Sponsor: ${invite.sponsorDid}",
-                    color = TextSlate400,
+                    color = colors.textSecondary,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace
                 )
 
                 Text(
                     text = "Scope: ${invite.scope}",
-                    color = TextSlate400,
+                    color = colors.textSecondary,
                     fontSize = 12.sp
                 )
 
@@ -58,8 +60,8 @@ fun AirlockInviteDialog(
                     OutlinedButton(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSlate400),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textSecondary),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.border),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text("Cancel")
@@ -68,7 +70,7 @@ fun AirlockInviteDialog(
                     Button(
                         onClick = onRedeem,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text("Validate & Redeem")

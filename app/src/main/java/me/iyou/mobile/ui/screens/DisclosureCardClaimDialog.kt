@@ -20,14 +20,16 @@ fun DisclosureCardClaimDialog(
     onClaim: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = LocalEnclaveColors.current
+
     Dialog(onDismissRequest = onDismiss) {
         Card(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+            colors = CardDefaults.cardColors(containerColor = colors.card),
             shape = RoundedCornerShape(16.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
         ) {
             Column(
                 modifier = Modifier
@@ -37,7 +39,7 @@ fun DisclosureCardClaimDialog(
             ) {
                 Text(
                     text = "Project Zero Disclosure Card",
-                    color = TextSlate100,
+                    color = colors.textPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -46,7 +48,7 @@ fun DisclosureCardClaimDialog(
 
                 Text(
                     text = "Inbound sovereign attestation card scanned.",
-                    color = PrimaryBlue,
+                    color = colors.accent,
                     fontSize = 14.sp
                 )
 
@@ -54,7 +56,7 @@ fun DisclosureCardClaimDialog(
 
                 Text(
                     text = cardJson.take(120) + "...",
-                    color = TextSlate400,
+                    color = colors.textSecondary,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 3
@@ -69,7 +71,7 @@ fun DisclosureCardClaimDialog(
                     OutlinedButton(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSlate400),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textSecondary),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text("Dismiss")

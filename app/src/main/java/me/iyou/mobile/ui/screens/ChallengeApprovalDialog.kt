@@ -25,18 +25,19 @@ fun ChallengeApprovalDialog(
     onReject: () -> Unit
 ) {
     var selectedPersona by remember { mutableStateOf(activePersona) }
+    val colors = LocalEnclaveColors.current
 
     Dialog(onDismissRequest = onReject) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+            colors = CardDefaults.cardColors(containerColor = colors.card),
             shape = RoundedCornerShape(20.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
                     text = "Out-of-Band Auth Request",
-                    color = TextSlate100,
+                    color = colors.textPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -45,12 +46,12 @@ fun ChallengeApprovalDialog(
 
                 // IdP Origin Pill
                 Surface(
-                    color = PrimaryBlue.copy(alpha = 0.15f),
+                    color = colors.accent.copy(alpha = 0.15f),
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
                         text = challenge.idpOrigin.toString(),
-                        color = PrimaryBlue,
+                        color = colors.accent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -61,7 +62,7 @@ fun ChallengeApprovalDialog(
 
                 Text(
                     text = "Challenge ID: ${challenge.challengeId}",
-                    color = TextSlate400,
+                    color = colors.textSecondary,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace
                 )
@@ -76,7 +77,7 @@ fun ChallengeApprovalDialog(
 
                 Text(
                     text = "SIGNING WITH PERSONA",
-                    color = TextSlate400,
+                    color = colors.textSecondary,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp
@@ -99,8 +100,8 @@ fun ChallengeApprovalDialog(
                     OutlinedButton(
                         onClick = onReject,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSlate400),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textSecondary),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.border),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text("Reject")
@@ -109,7 +110,7 @@ fun ChallengeApprovalDialog(
                     Button(
                         onClick = { onApprove(selectedPersona) },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text("Approve")

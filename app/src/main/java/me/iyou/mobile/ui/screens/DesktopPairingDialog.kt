@@ -72,7 +72,7 @@ fun DesktopPairingDialog(
                         onClick = { if (pin.length == 6) onPair(pin) },
                         enabled = pin.length == 6,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                        colors = ButtonDefaults.buttonColors(containerColor = LocalEnclaveColors.current.accent),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text("Confirm")
