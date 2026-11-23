@@ -2,7 +2,9 @@ package me.iyou.mobile.core.domain.state
 
 import me.iyou.mobile.core.domain.models.AirlockInvite
 import me.iyou.mobile.core.domain.models.AuthChallenge
+import me.iyou.mobile.core.domain.models.EnclaveAccentColor
 import me.iyou.mobile.core.domain.models.EnclaveError
+import me.iyou.mobile.core.domain.models.EnclaveThemeMode
 import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
 import me.iyou.mobile.core.domain.models.Persona
 import me.iyou.mobile.core.router.DependentProvisioningBundle
@@ -37,7 +39,10 @@ data class EnclaveViewState(
     val isDependentLeaf: Boolean = false,
     val isUnbackedBannerDismissed: Boolean = false,
     val hasCompletedGraceWindowSetup: Boolean = false,
-    val pendingDependentBundle: DependentProvisioningBundle? = null
+    val pendingDependentBundle: DependentProvisioningBundle? = null,
+    val themeMode: EnclaveThemeMode = EnclaveThemeMode.OBSIDIAN_DARK,
+    val accentColor: EnclaveAccentColor = EnclaveAccentColor.VIOLET,
+    val backgroundImageFilename: String? = null
 ) {
     val personas: List<Persona>
         get() = availablePersonas

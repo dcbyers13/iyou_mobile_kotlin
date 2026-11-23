@@ -164,3 +164,23 @@
   - [x] TalkBack semantics, `2.0f` font-scale wrapping, and hardware `Enter` / `Escape` keyboard handling.
 - [x] **Lifecycle Unit Tests:**
   - [x] `testFirstUseGraceWindowSetupPersistence` in `MultiModeUnlockAndSettingsTest.kt` verifying default false, store update, file re-hydration, and `EnclaveStore` integration.
+
+---
+
+## Milestone 10: Theme Switching, Ecosystem Accent Palette & Frosted Background Wallpaper (COMPLETE)
+- [x] **Theme, Accent & Wallpaper State (`:enclave-core`):**
+  - [x] Created `EnclaveThemeMode` (`OBSIDIAN_DARK`, `AUDITOR_DAYLIGHT`) and `EnclaveAccentColor` (`VIOLET`, `INDIGO`, `EMERALD`, `TEAL`, `AMBER`, `ROSE`) in `EnclaveAppearance.kt`.
+  - [x] Extended `EnclavePreferencesStore`, `EnclavePreferencesModel`, and `FileEnclavePreferencesStore` to persist `themeMode`, `accentColor`, and `backgroundImageFilename` with `saveBackgroundImageData()` and `clearBackgroundImage()`.
+  - [x] Extended `EnclaveViewState` and `EnclaveIntent` (`SetThemeMode`, `SetAccentColor`, `SetBackgroundImage`, `SetBackgroundImageData`, `ClearBackgroundImage`).
+  - [x] Integrated appearance persistence into `EnclaveStore` bootstrap and intent dispatch machine.
+- [x] **Paired Semantic Palette & Wallpaper Scrim (`Theme.kt`, `MainActivity.kt`, `VaultDashboardScreen.kt`):**
+  - [x] Defined `EnclaveColorScheme` with paired semantic tokens for Obsidian Dark and Auditor Daylight, exposed via `LocalEnclaveColors`.
+  - [x] Preserved pure white (`0xFFFFFFFF`) background and pure black modules for `QRCodeView.kt` across both themes.
+  - [x] Rendered custom background wallpaper (`ContentScale.Crop`) behind adaptive scrim (`0xAD0B0F19` dark, `0xBDF8FAFC` daylight) with translucent cards (`0.88f` surface alpha + `1.dp` hairline border).
+  - [x] Updated `MainActivity.kt` system bar appearance dynamically to match `themeMode` while preserving `WindowManager.LayoutParams.FLAG_SECURE`.
+- [x] **Appearance & Personalization Section (`SettingsScreen.kt`):**
+  - [x] High-contrast pill selector for Obsidian Dark vs. Auditor Daylight.
+  - [x] 6-swatch ecosystem accent color selector with active ring, checkmark, and TalkBack descriptions.
+  - [x] Photo picker launcher (`ActivityResultContracts.PickVisualMedia(ImageOnly)`) to set custom background photo, with clear button when set.
+- [x] **Lifecycle Unit Tests:**
+  - [x] `testAppearanceAndWallpaperLifecycle` in `MultiModeUnlockAndSettingsTest.kt` verifying defaults, preferences store persistence, file re-hydration, and `EnclaveStore` dispatch lifecycle.

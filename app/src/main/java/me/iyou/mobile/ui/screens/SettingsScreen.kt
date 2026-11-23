@@ -1,24 +1,35 @@
 package me.iyou.mobile.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import me.iyou.mobile.core.domain.models.EnclaveAccentColor
+import me.iyou.mobile.core.domain.models.EnclaveThemeMode
 import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
 import me.iyou.mobile.core.domain.state.EnclaveIntent
 import me.iyou.mobile.core.domain.state.EnclaveViewState
@@ -36,6 +47,21 @@ fun SettingsDialog(
     val scrollState = rememberScrollState()
     var editingPersonaKey by remember { mutableStateOf<String?>(null) }
     var editingLabelText by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val colors = LocalEnclaveColors.current
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    onIntent(EnclaveIntent.SetBackgroundImageData(bytes))
+                }
+            } catch (_: Exception) {}
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -44,13 +70,14 @@ fun SettingsDialog(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .background(CanvasDark)
-                .padding(20.dp)
+                .background(colors.canvas)
+                .padding(20.dp),
+            color = colors.canvas
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(CanvasDark)
+                    .background(colors.canvas)
                     .verticalScroll(scrollState)
             ) {
                 // Header
@@ -61,7 +88,7 @@ fun SettingsDialog(
                 ) {
                     Text(
                         text = "Enclave Settings",
-                        color = TextSlate100,
+                        color = colors.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -69,9 +96,186 @@ fun SettingsDialog(
                         onClick = onDismiss,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(SurfaceDark)
+                            .background(colors.well)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSlate100)
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = colors.textPrimary)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                // Appearance & Personalization Section
+                Text(
+                    text = "APPEARANCE & PERSONALIZATION",
+                    color = colors.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = colors.card),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        // 1. Theme Mode: Obsidian Dark vs Auditor Daylight
+                        Text(
+                            text = "THEME MODE",
+                            color = colors.textSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val modes = listOf(
+                                EnclaveThemeMode.OBSIDIAN_DARK to "Obsidian Dark",
+                                EnclaveThemeMode.AUDITOR_DAYLIGHT to "Auditor Daylight"
+                            )
+                            modes.forEach { (mode, label) ->
+                                val isSelected = state.themeMode == mode
+                                Button(
+                                    onClick = { onIntent(EnclaveIntent.SetThemeMode(mode)) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .semantics {
+                                            contentDescription = "$label theme${if (isSelected) ", selected" else ""}"
+                                        },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (isSelected) colors.accent else colors.well
+                                    ),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        if (isSelected) colors.accent else colors.border
+                                    ),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isSelected) Color.White else colors.textPrimary
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        // 2. 6-Swatch Ecosystem Accent Color Selector
+                        Text(
+                            text = "ACCENT COLOR",
+                            color = colors.textSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            EnclaveAccentColor.values().forEach { accent ->
+                                val isSelected = state.accentColor == accent
+                                val accentComposeColor = Color(accent.hex)
+                                val accentLabel = accent.name.lowercase().replaceFirstChar { it.uppercase() }
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(accentComposeColor)
+                                        .clickable { onIntent(EnclaveIntent.SetAccentColor(accent)) }
+                                        .border(
+                                            width = if (isSelected) 3.dp else 1.dp,
+                                            color = if (isSelected) colors.textPrimary else colors.border,
+                                            shape = CircleShape
+                                        )
+                                        .semantics {
+                                            contentDescription = "$accentLabel accent${if (isSelected) ", selected" else ""}"
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        // 3. Background Wallpaper
+                        Text(
+                            text = "BACKGROUND WALLPAPER",
+                            color = colors.textSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics { contentDescription = "Choose custom wallpaper photo" },
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.well),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, colors.border),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.Image, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (state.backgroundImageFilename != null) "Change Photo" else "Set Wallpaper",
+                                    color = colors.textPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            if (state.backgroundImageFilename != null) {
+                                OutlinedButton(
+                                    onClick = { onIntent(EnclaveIntent.ClearBackgroundImage) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .semantics { contentDescription = "Clear background wallpaper" },
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseRed),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, RoseRed.copy(alpha = 0.5f)),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = null, tint = RoseRed, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Clear", color = RoseRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
                     }
                 }
 

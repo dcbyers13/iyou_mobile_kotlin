@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,13 +15,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import me.iyou.mobile.core.domain.models.EnclaveThemeMode
 import me.iyou.mobile.core.domain.models.PeerContact
 import me.iyou.mobile.ui.screens.MainAppScreen
-import me.iyou.mobile.ui.theme.CanvasDark
 import me.iyou.mobile.ui.theme.IyouTheme
+import me.iyou.mobile.ui.theme.LocalEnclaveColors
 
 /**
  * MainActivity enforcing:
@@ -50,12 +54,25 @@ class MainActivity : FragmentActivity() {
         }
 
         setContent {
-            IyouTheme {
+            val state by appEnv.state.collectAsState()
+            val view = LocalView.current
+            if (!view.isInEditMode) {
+                SideEffect {
+                    val insetsController = WindowCompat.getInsetsController(window, view)
+                    val isLight = (state.themeMode == EnclaveThemeMode.AUDITOR_DAYLIGHT)
+                    insetsController.isAppearanceLightStatusBars = isLight
+                    insetsController.isAppearanceLightNavigationBars = isLight
+                }
+            }
+
+            IyouTheme(
+                themeMode = state.themeMode,
+                accentColor = state.accentColor
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = CanvasDark
+                    color = LocalEnclaveColors.current.canvas
                 ) {
-                    val state by appEnv.state.collectAsState()
                     var contacts by remember { mutableStateOf<List<PeerContact>>(emptyList()) }
                     val scope = rememberCoroutineScope()
 

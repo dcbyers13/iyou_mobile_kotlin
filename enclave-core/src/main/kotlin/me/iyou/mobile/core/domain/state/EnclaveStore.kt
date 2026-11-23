@@ -13,7 +13,9 @@ import me.iyou.mobile.core.crypto.MockBiometricAuthenticator
 import me.iyou.mobile.core.crypto.PairedVaultManifest
 import me.iyou.mobile.core.crypto.SecureSeedBuffer
 import me.iyou.mobile.core.crypto.SeedStore
+import me.iyou.mobile.core.domain.models.EnclaveAccentColor
 import me.iyou.mobile.core.domain.models.EnclaveError
+import me.iyou.mobile.core.domain.models.EnclaveThemeMode
 import me.iyou.mobile.core.domain.models.PeerContact
 import me.iyou.mobile.core.domain.models.PeerTrustLevel
 import me.iyou.mobile.core.domain.models.PendingSyncItem
@@ -351,6 +353,35 @@ class EnclaveStore(
                 _state.value = _state.value.copy(isSimpleMode = intent.enabled)
                 preferencesStore.saveSimpleMode(intent.enabled)
             }
+            is EnclaveIntent.SetThemeMode -> {
+                preferencesStore.saveThemeMode(intent.mode)
+                _state.value = _state.value.copy(themeMode = intent.mode)
+            }
+            is EnclaveIntent.SetAccentColor -> {
+                preferencesStore.saveAccentColor(intent.accent)
+                _state.value = _state.value.copy(accentColor = intent.accent)
+            }
+            is EnclaveIntent.SetBackgroundImage -> {
+                preferencesStore.saveBackgroundImageFilename(intent.filename)
+                _state.value = _state.value.copy(
+                    backgroundImageFilename = intent.filename,
+                    statusMessage = "Wallpaper Updated"
+                )
+            }
+            is EnclaveIntent.SetBackgroundImageData -> {
+                val savedFilename = preferencesStore.saveBackgroundImageData(intent.bytes)
+                _state.value = _state.value.copy(
+                    backgroundImageFilename = savedFilename,
+                    statusMessage = "Wallpaper Updated"
+                )
+            }
+            is EnclaveIntent.ClearBackgroundImage -> {
+                preferencesStore.clearBackgroundImage()
+                _state.value = _state.value.copy(
+                    backgroundImageFilename = null,
+                    statusMessage = "Wallpaper Cleared"
+                )
+            }
             is EnclaveIntent.AddRelayEndpoint -> {
                 val current = _state.value.relayEndpoints
                 if (!current.contains(intent.endpointUrl)) {
@@ -561,6 +592,9 @@ class EnclaveStore(
         val endpoints = preferencesStore.getRelayEndpoints()
         val simple = preferencesStore.isSimpleMode()
         val hasCompletedGraceSetup = preferencesStore.hasCompletedGraceWindowSetup()
+        val theme = preferencesStore.loadThemeMode()
+        val accent = preferencesStore.loadAccentColor()
+        val wallpaper = preferencesStore.loadBackgroundImageFilename()
         val mode = seedStore.getUnlockMode()
 
         if (!hasSeed && !_state.value.isDependentLeaf) {
@@ -569,6 +603,9 @@ class EnclaveStore(
                 unlockMode = mode,
                 isSimpleMode = simple,
                 hasCompletedGraceWindowSetup = hasCompletedGraceSetup,
+                themeMode = theme,
+                accentColor = accent,
+                backgroundImageFilename = wallpaper,
                 relayEndpoints = endpoints,
                 activeRelayUrl = endpoints.firstOrNull() ?: relayUrl
             )
@@ -585,6 +622,9 @@ class EnclaveStore(
                 hasBackedUpVault = if (hasDependentLeaf) true else _state.value.hasBackedUpVault,
                 isUnbackedBannerDismissed = if (hasDependentLeaf) true else _state.value.isUnbackedBannerDismissed,
                 hasCompletedGraceWindowSetup = hasCompletedGraceSetup,
+                themeMode = theme,
+                accentColor = accent,
+                backgroundImageFilename = wallpaper,
                 availablePersonas = cachedPersonas,
                 activePersona = active,
                 unlockMode = mode,

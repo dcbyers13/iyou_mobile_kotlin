@@ -6,7 +6,9 @@ import me.iyou.mobile.core.crypto.EnclaveSessionManager
 import me.iyou.mobile.core.crypto.InMemorySeedStore
 import me.iyou.mobile.core.crypto.MockBiometricAuthenticator
 import me.iyou.mobile.core.crypto.SecureSeedBuffer
+import me.iyou.mobile.core.domain.models.EnclaveAccentColor
 import me.iyou.mobile.core.domain.models.EnclaveError
+import me.iyou.mobile.core.domain.models.EnclaveThemeMode
 import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
 import me.iyou.mobile.core.domain.models.Persona
 import me.iyou.mobile.core.domain.state.EnclaveIntent
@@ -164,5 +166,81 @@ class MultiModeUnlockAndSettingsTest {
         state = enclaveStore.getState()
         assertTrue(state.hasCompletedGraceWindowSetup)
         assertEquals(GraceWindowDuration.IMMEDIATE, state.graceWindow)
+    }
+
+    @Test
+    fun testAppearanceAndWallpaperLifecycle() = runBlocking {
+        val tempPrefsFile = File.createTempFile("test_prefs_appearance", ".json")
+        tempPrefsFile.deleteOnExit()
+        val filePrefs = FileEnclavePreferencesStore(tempPrefsFile)
+
+        // 1. Initial appearance defaults
+        assertEquals(EnclaveThemeMode.OBSIDIAN_DARK, filePrefs.loadThemeMode())
+        assertEquals(EnclaveAccentColor.VIOLET, filePrefs.loadAccentColor())
+        assertEquals(null, filePrefs.loadBackgroundImageFilename())
+
+        // 2. Direct save on preferences store persists and rehydrates
+        filePrefs.saveThemeMode(EnclaveThemeMode.AUDITOR_DAYLIGHT)
+        filePrefs.saveAccentColor(EnclaveAccentColor.EMERALD)
+        assertEquals(EnclaveThemeMode.AUDITOR_DAYLIGHT, filePrefs.loadThemeMode())
+        assertEquals(EnclaveAccentColor.EMERALD, filePrefs.loadAccentColor())
+
+        // Test saving background image data
+        val dummyPngBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        val savedPath = filePrefs.saveBackgroundImageData(dummyPngBytes)
+        assertEquals(savedPath, filePrefs.loadBackgroundImageFilename())
+        assertTrue(File(savedPath).exists())
+        assertEquals(dummyPngBytes.size.toLong(), File(savedPath).length())
+
+        // Reload fresh preferences store instance pointing to same file
+        val reloadedPrefs = FileEnclavePreferencesStore(tempPrefsFile)
+        assertEquals(EnclaveThemeMode.AUDITOR_DAYLIGHT, reloadedPrefs.loadThemeMode())
+        assertEquals(EnclaveAccentColor.EMERALD, reloadedPrefs.loadAccentColor())
+        assertEquals(savedPath, reloadedPrefs.loadBackgroundImageFilename())
+
+        // Clear background image
+        filePrefs.clearBackgroundImage()
+        assertEquals(null, filePrefs.loadBackgroundImageFilename())
+        assertFalse(File(savedPath).exists())
+
+        // 3. Integration with EnclaveStore
+        val seedStore = InMemorySeedStore()
+        val unconfiguredPrefs = InMemoryEnclavePreferencesStore()
+        val store = EnclaveStore(
+            seedStore = seedStore,
+            preferencesStore = unconfiguredPrefs
+        )
+
+        // Bootstrap: initial state reflects default appearance
+        store.dispatch(EnclaveIntent.Bootstrap)
+        var s = store.getState()
+        assertEquals(EnclaveThemeMode.OBSIDIAN_DARK, s.themeMode)
+        assertEquals(EnclaveAccentColor.VIOLET, s.accentColor)
+        assertEquals(null, s.backgroundImageFilename)
+
+        // Dispatch SetThemeMode
+        store.dispatch(EnclaveIntent.SetThemeMode(EnclaveThemeMode.AUDITOR_DAYLIGHT))
+        s = store.getState()
+        assertEquals(EnclaveThemeMode.AUDITOR_DAYLIGHT, s.themeMode)
+        assertEquals(EnclaveThemeMode.AUDITOR_DAYLIGHT, unconfiguredPrefs.loadThemeMode())
+
+        // Dispatch SetAccentColor
+        store.dispatch(EnclaveIntent.SetAccentColor(EnclaveAccentColor.AMBER))
+        s = store.getState()
+        assertEquals(EnclaveAccentColor.AMBER, s.accentColor)
+        assertEquals(EnclaveAccentColor.AMBER, unconfiguredPrefs.loadAccentColor())
+
+        // Dispatch SetBackgroundImageData
+        val wallpaperBytes = byteArrayOf(0x01, 0x02, 0x03, 0x04)
+        store.dispatch(EnclaveIntent.SetBackgroundImageData(wallpaperBytes))
+        s = store.getState()
+        assertTrue(s.backgroundImageFilename != null)
+        assertEquals("Wallpaper Updated", s.statusMessage)
+
+        // Dispatch ClearBackgroundImage
+        store.dispatch(EnclaveIntent.ClearBackgroundImage)
+        s = store.getState()
+        assertEquals(null, s.backgroundImageFilename)
+        assertEquals("Wallpaper Cleared", s.statusMessage)
     }
 }

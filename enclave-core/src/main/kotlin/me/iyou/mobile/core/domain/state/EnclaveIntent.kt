@@ -3,6 +3,8 @@ package me.iyou.mobile.core.domain.state
 import me.iyou.mobile.core.crypto.PairedVaultManifest
 import me.iyou.mobile.core.domain.models.AirlockInvite
 import me.iyou.mobile.core.domain.models.AuthChallenge
+import me.iyou.mobile.core.domain.models.EnclaveAccentColor
+import me.iyou.mobile.core.domain.models.EnclaveThemeMode
 import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
 import me.iyou.mobile.core.domain.models.Persona
 import me.iyou.mobile.core.router.DependentProvisioningBundle
@@ -46,6 +48,11 @@ sealed class EnclaveIntent {
     data class CompleteInitialGraceWindowSetup(val duration: GraceWindowDuration) : EnclaveIntent() {
         val graceWindow: GraceWindowDuration get() = duration
     }
+    data class SetThemeMode(val mode: EnclaveThemeMode) : EnclaveIntent()
+    data class SetAccentColor(val accent: EnclaveAccentColor) : EnclaveIntent()
+    data class SetBackgroundImage(val filename: String) : EnclaveIntent()
+    data class SetBackgroundImageData(val bytes: ByteArray) : EnclaveIntent()
+    object ClearBackgroundImage : EnclaveIntent()
     data class SelectPersona(val persona: Persona) : EnclaveIntent() {
         constructor(personaId: String) : this(Persona(level = 1, index = 1, didKey = personaId, label = ""))
     }

@@ -3,6 +3,7 @@ package me.iyou.mobile.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,10 +23,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -84,7 +87,36 @@ fun VaultDashboardScreen(
     onImportBackup: (payload: String, passphrase: String) -> PairedVaultManifest,
     onIntent: (EnclaveIntent) -> Unit
 ) {
+    val colors = LocalEnclaveColors.current
+    val wallpaperBitmap = remember(state.backgroundImageFilename) {
+        state.backgroundImageFilename?.let { path ->
+            val file = java.io.File(path)
+            if (file.exists() && file.isFile) {
+                try {
+                    android.graphics.BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+        }
+    }
+    val hasWallpaper = wallpaperBitmap != null
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        if (wallpaperBitmap != null) {
+            Image(
+                bitmap = wallpaperBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.scrim)
+            )
+        }
+
         val isTabletCockpit = maxWidth >= 600.dp
         var activeDetailTab by remember { mutableStateOf(DetailPaneTab.MY_QR) }
 
@@ -96,8 +128,8 @@ fun VaultDashboardScreen(
                     modifier = Modifier
                         .width(380.dp)
                         .fillMaxHeight()
-                        .background(CanvasDark)
-                        .border(1.dp, BorderDark)
+                        .background(if (hasWallpaper) Color.Transparent else colors.canvas)
+                        .border(1.dp, colors.border)
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp)
                 ) {
@@ -245,7 +277,7 @@ fun VaultDashboardScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .background(CanvasDark)
+                        .background(if (hasWallpaper) Color.Transparent else colors.canvas)
                         .padding(20.dp)
                 ) {
                     when (activeDetailTab) {
@@ -301,7 +333,7 @@ fun VaultDashboardScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(CanvasDark)
+                    .background(if (hasWallpaper) Color.Transparent else colors.canvas)
                     .padding(16.dp)
                     .verticalScroll(rememberScrollState())
             ) {
@@ -1244,6 +1276,166 @@ fun QuickActionButton(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+fun ActivePersonaCard(
+    persona: Persona,
+    isUnlocked: Boolean,
+    unlockMode: EnclaveUnlockMode,
+    onLockClick: () -> Unit,
+    onUnlockClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalEnclaveColors.current
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = colors.card),
+        shape = RoundedCornerShape(16.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = if (isUnlocked) EmeraldGreen.copy(alpha = 0.15f) else WarningYellow.copy(alpha = 0.15f),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = if (isUnlocked) "UNLOCKED" else "LOCKED",
+                        color = if (isUnlocked) EmeraldGreen else WarningYellow,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+
+                TextButton(
+                    onClick = if (isUnlocked) onLockClick else onUnlockClick
+                ) {
+                    Icon(
+                        if (isUnlocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        contentDescription = null,
+                        tint = if (isUnlocked) RoseRed else colors.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        if (isUnlocked) "Lock Now" else "Unlock",
+                        color = if (isUnlocked) RoseRed else colors.accent,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = persona.label,
+                color = colors.textPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                text = "Level ${persona.level} Persona • Index ${persona.index}",
+                color = colors.textSecondary,
+                fontSize = 12.sp
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Surface(
+                color = colors.well,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = persona.didKey,
+                    color = colors.textPrimary,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun PersonaRowItem(
+    persona: Persona,
+    isActive: Boolean,
+    onSelect: () -> Unit
+) {
+    val colors = LocalEnclaveColors.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isActive) colors.well else colors.card
+        ),
+        shape = RoundedCornerShape(12.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (isActive) colors.accent else colors.border
+        ),
+        onClick = onSelect
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = persona.label,
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    )
+                    if (persona.isRootAnchor) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            color = WarningYellow.copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                text = "Restricted",
+                                color = WarningYellow,
+                                fontSize = 9.sp,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = persona.didKey,
+                    color = colors.textSecondary,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (isActive) {
+                Icon(
+                    Icons.Default.CheckCircle,
+                    contentDescription = "Active",
+                    tint = colors.accent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }
