@@ -23,10 +23,10 @@ import me.iyou.mobile.core.network.DefaultRelayProber
 import me.iyou.mobile.core.router.DeepLinkRouter
 import me.iyou.mobile.core.storage.ContactStore
 import me.iyou.mobile.core.storage.FileContactStore
+import me.iyou.mobile.core.storage.FileEnclavePreferencesStore
 import me.iyou.mobile.core.storage.FileHomeSyncOutboxStore
 import me.iyou.mobile.core.storage.FilePersonaCacheStore
 import me.iyou.mobile.core.storage.HomeSyncOutboxStore
-import me.iyou.mobile.core.storage.InMemoryEnclavePreferencesStore
 import me.iyou.mobile.crypto.AndroidBiometricAuthenticator
 import me.iyou.mobile.crypto.KeystoreSeedStore
 import me.iyou.mobile.crypto.LiveDidRustBridge
@@ -78,6 +78,7 @@ class AppEnvironment(val application: Application) {
 
     val enclaveStore: EnclaveStore by lazy {
         val personaCacheFile = File(application.filesDir, "persona_cache.json")
+        val preferencesFile = File(application.filesDir, "enclave_preferences.json")
 
         EnclaveStore(
             sessionManager = sessionManager,
@@ -90,7 +91,7 @@ class AppEnvironment(val application: Application) {
             personaCacheStore = FilePersonaCacheStore(personaCacheFile),
             homeSyncOutboxStore = homeSyncOutboxStore,
             relayProber = DefaultRelayProber(),
-            preferencesStore = InMemoryEnclavePreferencesStore(),
+            preferencesStore = FileEnclavePreferencesStore(preferencesFile),
             relayUrl = "wss://relay.iyou.me"
         )
     }

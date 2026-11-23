@@ -12,6 +12,7 @@ import me.iyou.mobile.core.domain.models.Persona
 import me.iyou.mobile.core.domain.state.EnclaveIntent
 import me.iyou.mobile.core.domain.state.EnclaveStore
 import me.iyou.mobile.core.domain.state.GraceWindowDuration
+import me.iyou.mobile.core.storage.FileEnclavePreferencesStore
 import me.iyou.mobile.core.storage.FilePersonaCacheStore
 import me.iyou.mobile.core.storage.InMemoryEnclavePreferencesStore
 import org.junit.jupiter.api.Test
@@ -111,5 +112,57 @@ class MultiModeUnlockAndSettingsTest {
         store.dispatch(EnclaveIntent.SelectPersonaById(l2Persona.id))
         s = store.getState()
         assertEquals(l2Persona.id, s.activePersona.id)
+    }
+
+    @Test
+    fun testFirstUseGraceWindowSetupPersistence() = runBlocking {
+        val tempPrefsFile = File.createTempFile("test_prefs", ".json")
+        tempPrefsFile.deleteOnExit()
+        val filePrefs = FileEnclavePreferencesStore(tempPrefsFile)
+
+        // 1. Initial state defaults to false
+        assertFalse(filePrefs.hasCompletedGraceWindowSetup())
+
+        // 2. Direct save on preferences store persists true
+        filePrefs.saveCompletedGraceWindowSetup(true)
+        assertTrue(filePrefs.hasCompletedGraceWindowSetup())
+
+        // Reload fresh preferences store instance pointing to same file
+        val reloadedPrefs = FileEnclavePreferencesStore(tempPrefsFile)
+        assertTrue(reloadedPrefs.hasCompletedGraceWindowSetup())
+
+        // 3. Integration with EnclaveStore
+        val unconfiguredPrefs = InMemoryEnclavePreferencesStore()
+        val seedStore = InMemorySeedStore()
+        val bridge = DeterministicMockDidRustBridge()
+        val tempCacheFile = File.createTempFile("test_cache", ".json")
+        tempCacheFile.deleteOnExit()
+        val personaCache = FilePersonaCacheStore(tempCacheFile)
+
+        val enclaveStore = EnclaveStore(
+            seedStore = seedStore,
+            cryptoBridge = bridge,
+            personaCacheStore = personaCache,
+            preferencesStore = unconfiguredPrefs
+        )
+
+        // Bootstrap: initial state hasCompletedGraceWindowSetup is false
+        enclaveStore.dispatch(EnclaveIntent.Bootstrap)
+        var state = enclaveStore.getState()
+        assertFalse(state.hasCompletedGraceWindowSetup)
+        assertEquals(GraceWindowDuration.FIVE_MINUTES, state.graceWindow)
+
+        // Dispatch CompleteInitialGraceWindowSetup
+        enclaveStore.dispatch(EnclaveIntent.CompleteInitialGraceWindowSetup(GraceWindowDuration.FIFTEEN_MINUTES))
+        state = enclaveStore.getState()
+        assertTrue(state.hasCompletedGraceWindowSetup)
+        assertEquals(GraceWindowDuration.FIFTEEN_MINUTES, state.graceWindow)
+        assertTrue(unconfiguredPrefs.hasCompletedGraceWindowSetup())
+
+        // Verify with Immediate (0m) as well
+        enclaveStore.dispatch(EnclaveIntent.CompleteInitialGraceWindowSetup(GraceWindowDuration.IMMEDIATE))
+        state = enclaveStore.getState()
+        assertTrue(state.hasCompletedGraceWindowSetup)
+        assertEquals(GraceWindowDuration.IMMEDIATE, state.graceWindow)
     }
 }

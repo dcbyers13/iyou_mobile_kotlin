@@ -43,6 +43,9 @@ sealed class EnclaveIntent {
     object LockNow : EnclaveIntent()
     object LockImmediately : EnclaveIntent()
     data class SetGraceWindow(val duration: GraceWindowDuration) : EnclaveIntent()
+    data class CompleteInitialGraceWindowSetup(val duration: GraceWindowDuration) : EnclaveIntent() {
+        val graceWindow: GraceWindowDuration get() = duration
+    }
     data class SelectPersona(val persona: Persona) : EnclaveIntent() {
         constructor(personaId: String) : this(Persona(level = 1, index = 1, didKey = personaId, label = ""))
     }

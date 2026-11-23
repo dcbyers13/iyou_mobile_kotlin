@@ -396,22 +396,7 @@ fun VaultDashboardScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Text(
-                        text = "BIOMETRIC GRACE WINDOW",
-                        color = TextSlate400,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    AccessibleGraceWindowSelector(
-                        selected = state.graceWindow,
-                        onSelect = { onIntent(EnclaveIntent.SetGraceWindow(it)) }
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Button(
                         onClick = onPanicLock,
@@ -437,6 +422,19 @@ fun VaultDashboardScreen(
                     Text(err.message, color = RoseRed, fontSize = 12.sp)
                 }
             }
+        }
+
+        // First-Use Auto-Lock Dialog per OMNI-ENCLAVE-UI-V1
+        if (state.isUnlocked && !state.hasCompletedGraceWindowSetup) {
+            FirstUseGraceWindowDialog(
+                initialDuration = state.graceWindow,
+                onConfirm = { chosenDuration ->
+                    onIntent(EnclaveIntent.CompleteInitialGraceWindowSetup(chosenDuration))
+                },
+                onDismiss = {
+                    onIntent(EnclaveIntent.CompleteInitialGraceWindowSetup(state.graceWindow))
+                }
+            )
         }
     }
 }

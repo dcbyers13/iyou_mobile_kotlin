@@ -148,3 +148,19 @@
   - [x] Minimal high-contrast page indicator dots (`0xFFFFFFFF` active, `0xFF334155` inactive) rendered when `signablePersonas.size > 1` alongside `"Swipe card to switch identity"` caption.
   - [x] TalkBack accessibility support with `CustomAccessibilityAction` ("Next identity" and "Previous identity").
   - [x] Parity with `iyou_mobile_swift`'s `TabView` simple mode implementation.
+
+---
+
+## Milestone 9: Remove Duplicate Grace Selector & First-Use Auto-Lock Modal (COMPLETE)
+- [x] **Remove Duplicate Grace Window Selector From Main Dashboard (`VaultDashboardScreen.kt`):**
+  - [x] Removed `BIOMETRIC GRACE WINDOW` from compact handset layout so the entire dashboard—from posture header down through Panic Lock—fits cleanly on screen without scrolling.
+  - [x] Retained Grace Window selector inside `EnclaveSettingsDialog` / `SettingsScreen` under Unlock Gate & Security.
+- [x] **First-Use Grace Setup Persistence (`:enclave-core`):**
+  - [x] Added `hasCompletedGraceWindowSetup` flag to `EnclavePreferencesStore`, `InMemoryEnclavePreferencesStore`, `FileEnclavePreferencesStore`, and `EnclaveViewState`.
+  - [x] Added `EnclaveIntent.CompleteInitialGraceWindowSetup` updating active grace window, setting `hasCompletedGraceWindowSetup = true`, and persisting to file storage.
+- [x] **First-Use Auto-Lock Modal (`FirstUseGraceWindowDialog.kt`):**
+  - [x] Displayed automatically when enclave is unlocked and `!state.hasCompletedGraceWindowSetup`.
+  - [x] Styled per `OMNI-ENCLAVE-UI-V1` with `0xFF0B0F19` canvas, `0xFF7C3AED` accent, timer emblem, skip button, and three accessible option cards (`Immediate (0m)`, `5 Minutes` recommended, `15 Minutes`).
+  - [x] TalkBack semantics, `2.0f` font-scale wrapping, and hardware `Enter` / `Escape` keyboard handling.
+- [x] **Lifecycle Unit Tests:**
+  - [x] `testFirstUseGraceWindowSetupPersistence` in `MultiModeUnlockAndSettingsTest.kt` verifying default false, store update, file re-hydration, and `EnclaveStore` integration.

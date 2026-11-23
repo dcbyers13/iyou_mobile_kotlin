@@ -36,6 +36,7 @@ data class EnclaveViewState(
     val hasBackedUpVault: Boolean = false,
     val isDependentLeaf: Boolean = false,
     val isUnbackedBannerDismissed: Boolean = false,
+    val hasCompletedGraceWindowSetup: Boolean = false,
     val pendingDependentBundle: DependentProvisioningBundle? = null
 ) {
     val personas: List<Persona>

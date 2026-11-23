@@ -401,6 +401,21 @@ class EnclaveStore(
                     status = newStatus
                 )
             }
+            is EnclaveIntent.CompleteInitialGraceWindowSetup -> {
+                sessionManager.setGraceWindow(intent.duration)
+                preferencesStore.saveCompletedGraceWindowSetup(true)
+                val newStatus = if (_state.value.status is EnclaveStatus.Unlocked) {
+                    val expiresAt = System.currentTimeMillis() + intent.duration.seconds * 1000L
+                    EnclaveStatus.Unlocked(expiresAtEpochMs = expiresAt)
+                } else {
+                    _state.value.status
+                }
+                _state.value = _state.value.copy(
+                    graceWindow = intent.duration,
+                    hasCompletedGraceWindowSetup = true,
+                    status = newStatus
+                )
+            }
             is EnclaveIntent.SelectPersona -> {
                 val target = if (intent.persona.label.isEmpty()) {
                     _state.value.availablePersonas.firstOrNull { it.id == intent.persona.id || it.didKey == intent.persona.didKey } ?: intent.persona
@@ -545,6 +560,7 @@ class EnclaveStore(
         val hasSeed = seedStore.hasStoredSeed()
         val endpoints = preferencesStore.getRelayEndpoints()
         val simple = preferencesStore.isSimpleMode()
+        val hasCompletedGraceSetup = preferencesStore.hasCompletedGraceWindowSetup()
         val mode = seedStore.getUnlockMode()
 
         if (!hasSeed && !_state.value.isDependentLeaf) {
@@ -552,6 +568,7 @@ class EnclaveStore(
                 status = EnclaveStatus.Uninitialized,
                 unlockMode = mode,
                 isSimpleMode = simple,
+                hasCompletedGraceWindowSetup = hasCompletedGraceSetup,
                 relayEndpoints = endpoints,
                 activeRelayUrl = endpoints.firstOrNull() ?: relayUrl
             )
@@ -567,6 +584,7 @@ class EnclaveStore(
                 isDependentLeaf = if (hasDependentLeaf) true else _state.value.isDependentLeaf,
                 hasBackedUpVault = if (hasDependentLeaf) true else _state.value.hasBackedUpVault,
                 isUnbackedBannerDismissed = if (hasDependentLeaf) true else _state.value.isUnbackedBannerDismissed,
+                hasCompletedGraceWindowSetup = hasCompletedGraceSetup,
                 availablePersonas = cachedPersonas,
                 activePersona = active,
                 unlockMode = mode,
