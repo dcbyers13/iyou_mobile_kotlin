@@ -621,6 +621,8 @@ fun DashboardHeader(
     }
 
     val colors = LocalEnclaveColors.current
+    // Daylight gear stays a crisp white disc ringed in slate; Obsidian keeps its rounded-square chip.
+    val gearShape = if (colors.isDark) RoundedCornerShape(10.dp) else CircleShape
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -692,12 +694,21 @@ fun DashboardHeader(
                 onClick = onSettingsClick,
                 modifier = Modifier
                     .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(SurfaceDark)
-                    .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
+                    .clip(gearShape)
+                    // Daylight: E2E8F0 ring + CBD5E1 hairline around a crisp white disc.
+                    .background(if (colors.isDark) colors.settingsGearSurface else colors.settingsGearSurfaceAlt)
+                    .border(1.dp, colors.settingsGearBorder, gearShape)
+                    .padding(if (colors.isDark) 0.dp else 3.dp)
+                    .clip(gearShape)
+                    .background(colors.settingsGearSurface)
                     .semantics { contentDescription = "Enclave Settings" }
             ) {
-                Icon(Icons.Default.Settings, contentDescription = null, tint = TextSlate100, modifier = Modifier.size(18.dp))
+                Icon(
+                    Icons.Default.Settings,
+                    contentDescription = null,
+                    tint = colors.settingsGearTint,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

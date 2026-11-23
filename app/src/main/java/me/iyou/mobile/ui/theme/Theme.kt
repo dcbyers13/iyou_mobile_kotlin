@@ -40,6 +40,11 @@ data class EnclaveColorScheme(
     val textSecondary: Color,
     val accent: Color,
     val scrim: Color,
+    /** Settings gear: high-contrast tokens so AUDITOR_DAYLIGHT is as crisp as OBSIDIAN_DARK. */
+    val settingsGearSurface: Color,
+    val settingsGearSurfaceAlt: Color,
+    val settingsGearBorder: Color,
+    val settingsGearTint: Color,
     val isDark: Boolean
 ) {
     fun cardColor(hasWallpaper: Boolean): Color {
@@ -56,6 +61,10 @@ val ObsidianDarkColors = EnclaveColorScheme(
     textSecondary = Color(0xFFCBD5E1),
     accent = Color(0xFF7C3AED),
     scrim = Color(0xAD0B0F19),
+    settingsGearSurface = SurfaceDark,
+    settingsGearSurfaceAlt = SurfaceCard,
+    settingsGearBorder = BorderDark,
+    settingsGearTint = TextSlate100,
     isDark = true
 )
 
@@ -68,6 +77,10 @@ val AuditorDaylightColors = EnclaveColorScheme(
     textSecondary = Color(0xFF475569),
     accent = Color(0xFF7C3AED),
     scrim = Color(0xBDF8FAFC),
+    settingsGearSurface = Color(0xFFFFFFFF),
+    settingsGearSurfaceAlt = Color(0xFFE2E8F0),
+    settingsGearBorder = Color(0xFFCBD5E1),
+    settingsGearTint = Color(0xFF0F172A),
     isDark = false
 )
 
