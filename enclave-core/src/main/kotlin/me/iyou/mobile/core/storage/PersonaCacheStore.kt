@@ -76,7 +76,7 @@ class FilePersonaCacheStore(
         }
     }
 
-    override suspend fun clearCachedPersonas() = mutex.withLock {
+    override suspend fun clearCachedPersonas(): Unit = mutex.withLock {
         storageFile?.let {
             if (it.exists()) it.delete()
         }

@@ -77,7 +77,7 @@ class InMemoryEnclavePreferencesStore(
         endpoints.toList()
     }
 
-    override suspend fun saveRelayEndpoints(newEndpoints: List<String>) = mutex.withLock {
+    override suspend fun saveRelayEndpoints(newEndpoints: List<String>): Unit = mutex.withLock {
         endpoints.clear()
         endpoints.addAll(newEndpoints)
     }

@@ -1,5 +1,11 @@
 package me.iyou.mobile.core.crypto
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import me.iyou.mobile.core.domain.models.AirlockInvite
 import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.Persona
@@ -174,14 +180,18 @@ class DeterministicMockDidRustBridge : DidRustBridge {
     }
 
     override fun verifyDisclosureCard(cardJson: String): VerifiedDisclosureCard {
-        val tier = if (cardJson.contains("Level0_5")) "Level0_5" else "Level0"
+        val card = Json.parseToJsonElement(cardJson).jsonObject
+        val tier = card["trust_tier"]?.jsonPrimitive?.content
+            ?: if (cardJson.contains("Level0_5")) "Level0_5" else "Level0"
         return VerifiedDisclosureCard(
-            issuerDid = "did:key:z6MkMockIssuer",
+            issuerDid = card["issuer_did"]?.jsonPrimitive?.content ?: "did:key:z6MkMockIssuer",
             trustTier = tier,
-            disclosedAliases = listOf("did:key:z6MkMockAlias1", "did:key:z6MkMockAlias2"),
-            recipientDid = "",
-            issuedAtEpoch = System.currentTimeMillis() / 1000,
-            isValid = true
+            disclosedAliases = card["disclosed_aliases"]?.jsonArray?.map { it.jsonPrimitive.content }
+                ?: listOf("did:key:z6MkMockAlias1", "did:key:z6MkMockAlias2"),
+            recipientDid = card["recipient_did"]?.jsonPrimitive?.content ?: "",
+            issuedAtEpoch = card["issued_at_epoch"]?.jsonPrimitive?.long
+                ?: System.currentTimeMillis() / 1000,
+            isValid = card["is_valid"]?.jsonPrimitive?.boolean ?: true
         )
     }
 
@@ -193,9 +203,11 @@ class DeterministicMockDidRustBridge : DidRustBridge {
     ): String {
         if (!rootSeed.isValid) throw EnclaveError.SessionLocked
         if (passphrase.length < 6) throw EnclaveError.CryptoBridgeFailed("PIN/Passphrase must be at least 6 characters")
-        val seedBytes = rootSeed.copyBytes()
-        val b64 = Base64.getEncoder().encodeToString(seedBytes)
-        return """{"format":"iyoubackup","ver":1,"kdf":"mock","salt_b64":"bW9jaw==","nonce_b64":"bW9jaw==","ct_b64":"$b64"}"""
+        val encoder = Base64.getEncoder()
+        val b64 = encoder.encodeToString(rootSeed.copyBytes())
+        val personasB64 = encoder.encodeToString(personasJson.toByteArray(Charsets.UTF_8))
+        val contactsB64 = encoder.encodeToString(contactsJson.toByteArray(Charsets.UTF_8))
+        return """{"format":"iyoubackup","ver":1,"kdf":"mock","salt_b64":"bW9jaw==","nonce_b64":"bW9jaw==","ct_b64":"$b64","personas_b64":"$personasB64","contacts_b64":"$contactsB64"}"""
     }
 
     override fun importVaultBackup(
@@ -205,12 +217,31 @@ class DeterministicMockDidRustBridge : DidRustBridge {
         if (passphrase.isEmpty() || passphrase.contains("wrong")) {
             throw EnclaveError.PairingDecryptionFailed("Incorrect passphrase or corrupted envelope")
         }
+        val envelope = Json.parseToJsonElement(backupPayload).jsonObject
+        fun decoded(field: String, fallback: String): String {
+            val encoded = envelope[field]?.jsonPrimitive?.content ?: return fallback
+            return String(Base64.getDecoder().decode(encoded), Charsets.UTF_8)
+        }
+        val seedB64 = envelope["ct_b64"]?.jsonPrimitive?.content
+            ?: throw EnclaveError.PairingDecryptionFailed("Corrupted backup envelope")
+        val personas = Json.parseToJsonElement(decoded("personas_b64", "[]")).jsonArray.map { element ->
+            val persona = element.jsonObject
+            PairingManifestPersona(
+                profileId = persona["didKey"]?.jsonPrimitive?.content ?: "",
+                name = persona["label"]?.jsonPrimitive?.content ?: "",
+                level = persona["level"]?.jsonPrimitive?.long ?: 1,
+                derivationIndex = persona["index"]?.jsonPrimitive?.long ?: 1,
+                active = persona["active"]?.jsonPrimitive?.boolean ?: true,
+                handle = persona["handle"]?.jsonPrimitive?.content,
+                nip05 = persona["nip05"]?.jsonPrimitive?.content
+            )
+        }
+        val contacts = Json.parseToJsonElement(decoded("contacts_b64", """{"contacts":[]}"""))
+            .jsonObject["contacts"]?.jsonArray?.map { it.toString() } ?: emptyList()
         return PairedVaultManifest(
-            rootSeed = generateRootSeed(),
-            personas = listOf(
-                PairingManifestPersona(profileId = "p1", name = "Public Persona", level = 1, derivationIndex = 1, active = true)
-            ),
-            contactsJson = emptyList()
+            rootSeed = Base64.getDecoder().decode(seedB64),
+            personas = personas,
+            contactsJson = contacts
         )
     }
 

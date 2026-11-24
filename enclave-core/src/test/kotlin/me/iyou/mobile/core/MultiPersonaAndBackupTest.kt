@@ -8,6 +8,7 @@ import me.iyou.mobile.core.crypto.PairingManifestPersona
 import me.iyou.mobile.core.crypto.SecureSeedBuffer
 import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.PeerTrustLevel
+import me.iyou.mobile.core.domain.models.Persona
 import me.iyou.mobile.core.domain.models.SyncItemKind
 import me.iyou.mobile.core.domain.state.EnclaveIntent
 import me.iyou.mobile.core.domain.state.EnclaveStatus
@@ -334,7 +335,6 @@ class MultiPersonaAndBackupTest {
         assertNotNull(upgradedJson)
         assertTrue(upgradedJson.contains("\"ver\":2"))
         assertTrue(upgradedJson.contains("argon2id"))
-    }
     }
 
     @Test

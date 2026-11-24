@@ -195,8 +195,9 @@ class MultiModeUnlockAndSettingsTest {
         val dummyPngBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
         val savedPath = filePrefs.saveBackgroundImageData(dummyPngBytes)
         assertEquals(savedPath, filePrefs.loadBackgroundImageFilename())
-        assertTrue(File(savedPath).exists())
-        assertEquals(dummyPngBytes.size.toLong(), File(savedPath).length())
+        val savedFile = File(tempPrefsFile.parentFile, "wallpapers/$savedPath")
+        assertTrue(savedFile.exists())
+        assertEquals(dummyPngBytes.size.toLong(), savedFile.length())
 
         // Reload fresh preferences store instance pointing to same file
         val reloadedPrefs = FileEnclavePreferencesStore(tempPrefsFile)

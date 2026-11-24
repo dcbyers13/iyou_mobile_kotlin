@@ -392,7 +392,7 @@ fun VaultDashboardScreen(
                             CredentialsContent(
                                 credentials = state.storedCredentials,
                                 onDeleteCredential = { onIntent(EnclaveIntent.DeleteStoredCredential(it)) },
-                                onClose = { activeDetailTab = DetailPaneTab.MY_QR },
+                                onDismiss = { activeDetailTab = DetailPaneTab.MY_QR },
                                 isInline = true
                             )
                         }
@@ -717,6 +717,41 @@ fun DashboardHeader(
 }
 
 @Composable
+fun RelayLatencyPill(
+    status: RelayStatus,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalEnclaveColors.current
+    val (label, tint) = when (status) {
+        is RelayStatus.Connected -> status.displayText to EmeraldGreen
+        is RelayStatus.Degraded -> status.displayText to WarningYellow
+        is RelayStatus.Offline -> "relay offline" to RoseRed
+    }
+    Surface(
+        onClick = onClick,
+        modifier = modifier.semantics { contentDescription = "Relay status: $label. Tap to probe." },
+        shape = RoundedCornerShape(10.dp),
+        color = tint.copy(alpha = 0.12f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, tint.copy(alpha = 0.5f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(tint)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
 fun UnbackedVaultBanner(
     onBackupClick: () -> Unit,
     onDismiss: () -> Unit
@@ -791,8 +826,7 @@ fun DependentLeafBanner() {
 @Composable
 fun AccessibleGraceWindowSelector(
     selected: GraceWindowDuration,
-    onSelect: (GraceWindowDuration) -> Void? = null,
-    onSelectGw: (GraceWindowDuration) -> Unit = {}
+    onSelect: (GraceWindowDuration) -> Unit = {}
 ) {
     val colors = LocalEnclaveColors.current
     Row(
@@ -806,7 +840,7 @@ fun AccessibleGraceWindowSelector(
             Surface(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable { onSelectGw(gw) }
+                    .clickable { onSelect(gw) }
                     .semantics {
                         contentDescription = "${gw.displayName}, ${if (isSelected) "selected" else "not selected"}"
                     },
@@ -1193,6 +1227,7 @@ fun SimpleModeCard(
                 "Contextual Profile (L${if (persona.level > 0) persona.level else persona.index})"
             }
 
+            val colors = LocalEnclaveColors.current
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1214,7 +1249,6 @@ fun SimpleModeCard(
                             )
                         }
                     },
-                val colors = LocalEnclaveColors.current
                 colors = CardDefaults.cardColors(containerColor = colors.card),
                 shape = RoundedCornerShape(16.dp),
                 border = androidx.compose.foundation.BorderStroke(
@@ -1369,7 +1403,11 @@ fun SimpleModeCard(
         state = EnclaveViewState(
             activePersona = persona,
             availablePersonas = listOf(persona),
-            status = if (isUnlocked) me.iyou.mobile.core.domain.state.EnclaveStatus.Unlocked else me.iyou.mobile.core.domain.state.EnclaveStatus.Locked,
+            status = if (isUnlocked) {
+                me.iyou.mobile.core.domain.state.EnclaveStatus.Unlocked(null)
+            } else {
+                me.iyou.mobile.core.domain.state.EnclaveStatus.Locked
+            },
             isSimpleMode = true
         ),
         onScanClick = onScanClick,

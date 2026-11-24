@@ -769,7 +769,10 @@ fun SettingsDialog(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(16.dp))
-                        QRCodeView(content = state.offlineSyncQrPayload, sizeDp = 220.dp)
+                        val offlineSyncPayload = state.offlineSyncQrPayload
+                        if (offlineSyncPayload != null) {
+                            QRCodeView(content = offlineSyncPayload, sizeDp = 220.dp)
+                        }
                         Spacer(modifier = Modifier.height(20.dp))
                         Button(
                             onClick = { onIntent(EnclaveIntent.DismissOfflineSyncQr) },

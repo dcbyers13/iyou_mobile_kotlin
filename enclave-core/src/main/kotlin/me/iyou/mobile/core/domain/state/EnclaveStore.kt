@@ -264,7 +264,7 @@ class EnclaveStore(
             is EnclaveIntent.CreateContextualPersona -> {
                 try {
                     if (_state.value.isDependentLeaf) {
-                        throw EnclaveError.CryptoBridgeFailed("Dependent leaf cannot derive root subkeys.")
+                        throw EnclaveError.CryptoBridgeFailed("Dependent leaf is restricted to their delegated persona and cannot derive root subkeys.")
                     }
                     val seed = sessionManager.getUnlockedSeed()
                     val maxIndex = _state.value.availablePersonas.map { it.index }.maxOrNull() ?: 1L
@@ -910,9 +910,6 @@ class EnclaveStore(
                 statusMessage = "Enclave Unlocked",
                 error = null
             )
-                statusMessage = "Enclave Unlocked",
-                error = null
-            )
         } catch (e: EnclaveError) {
             _state.value = _state.value.copy(error = e)
         } catch (e: Exception) {
@@ -1079,7 +1076,7 @@ class EnclaveStore(
             }
             sessionManager.unlockWithPassphrase(
                 passphrase = pass,
-                with = seedStore,
+                seedStore = seedStore,
                 authenticator = authenticator,
                 cryptoBridge = cryptoBridge
             )

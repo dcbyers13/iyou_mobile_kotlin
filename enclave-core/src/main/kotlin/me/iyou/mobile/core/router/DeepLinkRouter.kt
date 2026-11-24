@@ -1,5 +1,6 @@
 package me.iyou.mobile.core.router
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import me.iyou.mobile.core.domain.models.AirlockInvite
@@ -42,17 +43,17 @@ data class InboundContactProposal(
 
 @Serializable
 data class DependentProvisioningBundle(
-    val bundleVersion: String = "1.0",
-    val dependentId: String = "",
+    @SerialName("bundle_version") val bundleVersion: String = "1.0",
+    @SerialName("dependent_id") val dependentId: String = "",
     val petname: String = "Dependent Leaf",
     val did: String,
-    val ed25519PrivateKeyB58: String? = null,
-    val nostrPrivateKeyHex: String? = null,
-    val nostrPubkeyHex: String? = null,
-    val guardianDid: String? = null,
-    val custodyStage: Int = 1,
-    val allowedRelays: List<String> = listOf("wss://relay.iyou.me"),
-    val rawUri: String = ""
+    @SerialName("ed25519_private_key_b58") val ed25519PrivateKeyB58: String? = null,
+    @SerialName("nostr_private_key_hex") val nostrPrivateKeyHex: String? = null,
+    @SerialName("nostr_pubkey_hex") val nostrPubkeyHex: String? = null,
+    @SerialName("guardian_did") val guardianDid: String? = null,
+    @SerialName("custody_stage") val custodyStage: Int = 1,
+    @SerialName("allowed_relays") val allowedRelays: List<String> = listOf("wss://relay.iyou.me"),
+    @SerialName("raw_uri") val rawUri: String = ""
 )
 
 sealed class ParsedRoute {

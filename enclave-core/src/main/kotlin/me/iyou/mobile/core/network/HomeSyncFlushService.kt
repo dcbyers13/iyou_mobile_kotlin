@@ -240,4 +240,10 @@ class DeterministicMockHomeSyncFlushService(
         val encoded = URLEncoder.encode(signed.payloadJson, StandardCharsets.UTF_8.name())
         return "iyouhome://sync?delta=$encoded&v=1"
     }
+
+    override suspend fun broadcastEventAcrossRelays(
+        eventJson: String,
+        relayEndpoints: List<String>,
+        timeoutSeconds: Double
+    ): Boolean = true
 }
