@@ -1143,7 +1143,10 @@ class EnclaveStore(
         // 1. If seed is accessible, build & broadcast Nostr kind: 24133 self-revocation event
         try {
             val seed = sessionManager.getUnlockedSeed()
-            val deviceDid = _state.value.activePersona.didKey
+            // `device_sig` must be produced by the mobile device keypair (Level 1 / index 1),
+            // not by whichever contextual persona happens to be active at unpair time.
+            val deviceDid = (_state.value.availablePersonas.firstOrNull { it.index == 1L }
+                ?: _state.value.activePersona).didKey
             val unpairEvent = cryptoBridge.buildDeviceUnpairEvent(seed, deviceDid)
             homeSyncFlushService.broadcastEventAcrossRelays(
                 eventJson = unpairEvent,

@@ -5,6 +5,7 @@ import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.Persona
 import me.iyou.mobile.core.domain.models.PresentationProof
 import me.iyou.mobile.core.domain.models.VerifiablePresentation
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
 
@@ -317,9 +318,57 @@ class DeterministicMockDidRustBridge : DidRustBridge {
             throw EnclaveError.SessionLocked
         }
         val now = System.currentTimeMillis() / 1000
-        val contentJson = """{"action":"unpair_device","device_did":"$deviceDid","unpaired_at":$now}"""
+        val did = deviceDid.trim()
+        val message = "iyou-device-unpair:$did:$now"
+        val digest = sha256Hex(message)
+        // Test double: deterministic 64-byte stand-in (the production bridge signs with Ed25519 in Rust).
+        val deviceSig = digest + digest
+        val contentJson = """{"action":"unpair_device","device_did":"$did","unpaired_at":$now,"device_sig_message":"$message","device_sig_hash":"$digest"}"""
         val escapedContent = contentJson.replace("\"", "\\\"")
         val idPrefix = UUID.randomUUID().toString().replace("-", "").take(16)
-        return """{"id":"unpair_$idPrefix","pubkey":"$deviceDid","created_at":$now,"kind":24133,"tags":[["t","iyou-device-unpair"],["d","$deviceDid"]],"content":"$escapedContent","sig":"sig_unpair_$now"}"""
+        return """{"id":"unpair_$idPrefix","pubkey":"$did","created_at":$now,"kind":24133,"tags":[["t","iyou-device-unpair"],["d","$did"],["device_sig","$deviceSig"]],"content":"$escapedContent","sig":"sig_unpair_$now"}"""
+    }
+
+    override fun splitRootSeedShards(
+        rootSeed: SecureSeedBuffer,
+        guardianDids: List<String>
+    ): List<String> {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        if (rootSeed.copyBytes().size != 32 || guardianDids.size != 3) {
+            throw EnclaveError.CryptoBridgeFailed("Invalid recovery shard input")
+        }
+        val seedHex = rootSeed.copyBytes().joinToString("") { "%02x".format(it) }
+        val check = sha256Hex(seedHex).take(16)
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        return guardianDids.mapIndexed { index, guardian ->
+            val payload = listOf("iyourecover-mock-v1", "2", "3", "${index + 1}", guardian, seedHex, check)
+                .joinToString("|")
+            encoder.encodeToString(payload.toByteArray(Charsets.UTF_8))
+        }
+    }
+
+    override fun reconstructRootSeedFromShards(shards: List<String>): ByteArray {
+        if (shards.size !in 2..3) throw EnclaveError.CryptoBridgeFailed("At least two shards are required")
+        val decoder = Base64.getUrlDecoder()
+        val parsed = shards.map { shard ->
+            val uriBundle = shard.substringAfter("bundle=", shard)
+            String(decoder.decode(uriBundle), Charsets.UTF_8).split("|")
+        }
+        if (parsed.any { it.size != 7 || it[0] != "iyourecover-mock-v1" }) {
+            throw EnclaveError.CryptoBridgeFailed("Malformed recovery shard")
+        }
+        if (parsed.map { it[3] }.toSet().size != parsed.size) {
+            throw EnclaveError.CryptoBridgeFailed("Duplicate recovery shard index")
+        }
+        if (parsed.map { it[6] }.toSet().size != 1) {
+            throw EnclaveError.CryptoBridgeFailed("Recovery shards belong to different vaults")
+        }
+        return parsed.first()[5].chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    }
+
+    private fun sha256Hex(input: String): String {
+        return MessageDigest.getInstance("SHA-256")
+            .digest(input.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
     }
 }

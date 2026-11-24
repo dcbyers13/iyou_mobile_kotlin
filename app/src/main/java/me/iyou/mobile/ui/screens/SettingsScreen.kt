@@ -43,7 +43,8 @@ fun SettingsDialog(
     onDismiss: () -> Unit,
     onIntent: (EnclaveIntent) -> Unit,
     onOpenShareIdentityCard: () -> Unit,
-    onOpenVaultBackup: () -> Unit
+    onOpenVaultBackup: () -> Unit,
+    onOpenSocialRecovery: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     var editingPersonaKey by remember { mutableStateOf<String?>(null) }
@@ -369,6 +370,25 @@ fun SettingsDialog(
                     ) {
                         Text("Vault Backup & Phone Transfer", color = TextSlate100, fontSize = 13.sp)
                         Icon(Icons.Default.CloudSync, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(16.dp))
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(
+                    onClick = onOpenSocialRecovery,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.well),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Inner Circle Recovery (2-of-3 Shards)", color = colors.textPrimary, fontSize = 13.sp)
+                        Icon(Icons.Default.People, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
                     }
                 }
 

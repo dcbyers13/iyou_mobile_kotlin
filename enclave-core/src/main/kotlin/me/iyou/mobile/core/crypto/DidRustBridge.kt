@@ -170,4 +170,13 @@ interface DidRustBridge {
         rootSeed: SecureSeedBuffer,
         deviceDid: String
     ): String
+
+    /** Split a 32-byte root seed into 3 encrypted guardian shard bundles (2-of-3). */
+    fun splitRootSeedShards(
+        rootSeed: SecureSeedBuffer,
+        guardianDids: List<String>
+    ): List<String>
+
+    /** Reconstruct the 32-byte root seed from any 2 (or 3) guardian shard bundles. */
+    fun reconstructRootSeedFromShards(shards: List<String>): ByteArray
 }

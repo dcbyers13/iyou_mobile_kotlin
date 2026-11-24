@@ -104,6 +104,15 @@ namespace did_rust_uniffi {
         bytes root_seed,
         sequence<u32> derivation_indices
     );
+
+    [Throws=DidFfiError]
+    string build_device_unpair_event(bytes root_seed, string device_did);
+
+    [Throws=DidFfiError]
+    sequence<string> split_root_seed_shards(bytes root_seed, sequence<string> guardian_dids);
+
+    [Throws=DidFfiError]
+    bytes reconstruct_root_seed_from_shards(sequence<string> shards);
 };
 
 dictionary SignedSyncDeltaFfi {

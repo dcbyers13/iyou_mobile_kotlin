@@ -30,7 +30,8 @@ fun MainAppScreen(
     onRevokeContact: (String) -> Unit = {},
     onSignCard: (trustTier: String, disclosedIndices: List<Long>, recipientDid: String?) -> String? = { _, _, _ -> null },
     onExportBackup: (passphrase: String) -> String = { "" },
-    onImportBackup: (payload: String, passphrase: String) -> PairedVaultManifest = { _, _ -> PairedVaultManifest(byteArrayOf()) }
+    onImportBackup: (payload: String, passphrase: String) -> PairedVaultManifest = { _, _ -> PairedVaultManifest(byteArrayOf()) },
+    socialRecovery: SocialRecoveryActions = SocialRecoveryActions.Disabled
 ) {
     var showScanner by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -42,6 +43,10 @@ fun MainAppScreen(
     var showPassphraseUnlock by remember { mutableStateOf(false) }
     var showCreatePersonaDialog by remember { mutableStateOf(false) }
     var newPersonaLabelInput by remember { mutableStateOf("") }
+    var showSocialRecoveryIssue by remember { mutableStateOf(false) }
+    var showSocialRecoveryRestore by remember { mutableStateOf(false) }
+    var showShardScanner by remember { mutableStateOf(false) }
+    var scannedShard by remember { mutableStateOf<String?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         when (state.status) {
@@ -56,7 +61,8 @@ fun MainAppScreen(
             is EnclaveStatus.Uninitialized -> {
                 OnboardingScreen(
                     onInitialize = { onIntent(EnclaveIntent.CreateNewEnclave) },
-                    onLinkDesktop = { showScanner = true }
+                    onLinkDesktop = { showScanner = true },
+                    onRecoverViaInnerCircle = { showSocialRecoveryRestore = true }
                 )
             }
             else -> {
@@ -95,6 +101,7 @@ fun MainAppScreen(
                         result
                     },
                     onImportBackup = onImportBackup,
+                    onOpenSocialRecovery = { showSocialRecoveryIssue = true },
                     onIntent = onIntent
                 )
             }
@@ -155,6 +162,40 @@ fun MainAppScreen(
             )
         }
 
+        if (showSocialRecoveryIssue) {
+            SocialRecoveryIssueDialog(
+                actions = socialRecovery,
+                onDismiss = { showSocialRecoveryIssue = false }
+            )
+        }
+
+        if (showSocialRecoveryRestore) {
+            SocialRecoveryRestoreDialog(
+                actions = socialRecovery,
+                onRecovered = { seed ->
+                    showSocialRecoveryRestore = false
+                    onIntent(EnclaveIntent.ImportSeedBytes(seed))
+                },
+                onDismiss = { showSocialRecoveryRestore = false },
+                scannedShard = scannedShard,
+                onScanShard = {
+                    scannedShard = null
+                    showShardScanner = true
+                },
+                onShardConsumed = { scannedShard = null }
+            )
+        }
+
+        if (showShardScanner) {
+            QRScannerDialog(
+                onDismiss = { showShardScanner = false },
+                onBarcodeScanned = { barcode ->
+                    showShardScanner = false
+                    scannedShard = barcode
+                }
+            )
+        }
+
         if (showSettings) {
             SettingsDialog(
                 state = state,
@@ -167,6 +208,10 @@ fun MainAppScreen(
                 onOpenVaultBackup = {
                     showSettings = false
                     showVaultBackup = true
+                },
+                onOpenSocialRecovery = {
+                    showSettings = false
+                    showSocialRecoveryIssue = true
                 }
             )
         }

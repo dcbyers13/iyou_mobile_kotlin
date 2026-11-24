@@ -115,7 +115,8 @@ class MainActivity : FragmentActivity() {
                         },
                         onImportBackup = { payload, passphrase ->
                             appEnv.importVaultBackup(payload, passphrase)
-                        }
+                        },
+                        socialRecovery = appEnv.socialRecoveryActions
                     )
                 }
             }

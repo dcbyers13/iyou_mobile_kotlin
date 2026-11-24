@@ -405,10 +405,36 @@ class LiveDidRustBridge : DidRustBridge {
         deviceDid: String
     ): String {
         if (!rootSeed.isValid) throw EnclaveError.SessionLocked
-        val now = System.currentTimeMillis() / 1000
-        val contentJson = """{"action":"unpair_device","device_did":"$deviceDid","unpaired_at":$now}"""
-        val escapedContent = contentJson.replace("\"", "\\\"")
-        val idPrefix = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
-        return """{"id":"unpair_$idPrefix","pubkey":"$deviceDid","created_at":$now,"kind":24133,"tags":[["t","iyou-device-unpair"],["d","$deviceDid"]],"content":"$escapedContent","sig":"sig_unpair_$now"}"""
+        return try {
+            uniffi.did_rust_uniffi.buildDeviceUnpairEvent(rootSeed.copyBytes(), deviceDid.trim())
+        } catch (e: DidFfiException.VerificationFailed) {
+            throw EnclaveError.CryptoBridgeFailed("Device DID does not match the mobile device keypair")
+        } catch (e: DidFfiException.InvalidSeedLength) {
+            throw EnclaveError.CryptoBridgeFailed("Invalid root seed length")
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to build device unpair event")
+        }
+    }
+
+    override fun splitRootSeedShards(
+        rootSeed: SecureSeedBuffer,
+        guardianDids: List<String>
+    ): List<String> {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        return try {
+            uniffi.did_rust_uniffi.splitRootSeedShards(rootSeed.copyBytes(), guardianDids)
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to split recovery shards")
+        }
+    }
+
+    override fun reconstructRootSeedFromShards(shards: List<String>): ByteArray {
+        return try {
+            uniffi.did_rust_uniffi.reconstructRootSeedFromShards(shards)
+        } catch (e: DidFfiException.DecryptionFailed) {
+            throw EnclaveError.CryptoBridgeFailed("Recovery shard could not be decrypted")
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to reconstruct root seed")
+        }
     }
 }

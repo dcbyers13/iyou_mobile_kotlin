@@ -82,6 +82,7 @@ fun VaultDashboardScreen(
     onPanicLock: () -> Unit,
     onOpenShareIdentityCard: () -> Unit,
     onOpenVaultBackup: () -> Unit,
+    onOpenSocialRecovery: () -> Unit,
     onRevokeContact: (String) -> Unit,
     onSignCard: (trustTier: String, disclosedIndices: List<Long>, recipientDid: String?) -> String?,
     onExportBackup: (passphrase: String) -> String,
@@ -369,6 +370,7 @@ fun VaultDashboardScreen(
                                 onIntent = onIntent,
                                 onOpenShareCard = { activeDetailTab = DetailPaneTab.SHARE_CARD },
                                 onOpenBackup = { activeDetailTab = DetailPaneTab.BACKUP },
+                                onOpenSocialRecovery = onOpenSocialRecovery,
                                 onClose = { activeDetailTab = DetailPaneTab.MY_QR }
                             )
                         }
@@ -1043,6 +1045,7 @@ fun InlineSettingsPane(
     onIntent: (EnclaveIntent) -> Unit,
     onOpenShareCard: () -> Unit,
     onOpenBackup: () -> Unit,
+    onOpenSocialRecovery: () -> Unit,
     onClose: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1062,7 +1065,8 @@ fun InlineSettingsPane(
             onDismiss = onClose,
             onIntent = onIntent,
             onOpenShareIdentityCard = onOpenShareCard,
-            onOpenVaultBackup = onOpenBackup
+            onOpenVaultBackup = onOpenBackup,
+            onOpenSocialRecovery = onOpenSocialRecovery
         )
     }
 }

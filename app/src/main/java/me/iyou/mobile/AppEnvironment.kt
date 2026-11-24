@@ -14,6 +14,7 @@ import me.iyou.mobile.core.crypto.DidRustBridge
 import me.iyou.mobile.core.crypto.EnclaveSessionManager
 import me.iyou.mobile.core.crypto.PairedVaultManifest
 import me.iyou.mobile.core.domain.models.PeerContact
+import me.iyou.mobile.core.domain.models.PeerTrustLevel
 import me.iyou.mobile.core.domain.state.EnclaveIntent
 import me.iyou.mobile.core.domain.state.EnclaveStore
 import me.iyou.mobile.core.domain.state.EnclaveViewState
@@ -32,6 +33,7 @@ import me.iyou.mobile.core.storage.HomeSyncOutboxStore
 import me.iyou.mobile.crypto.AndroidBiometricAuthenticator
 import me.iyou.mobile.crypto.KeystoreSeedStore
 import me.iyou.mobile.crypto.LiveDidRustBridge
+import me.iyou.mobile.ui.screens.SocialRecoveryActions
 import java.io.File
 import java.lang.ref.WeakReference
 
@@ -153,5 +155,26 @@ class AppEnvironment(val application: Application) {
 
     fun importVaultBackup(payload: String, passphrase: String): PairedVaultManifest {
         return cryptoBridge.importVaultBackup(payload, passphrase)
+    }
+
+    /**
+     * 2-of-3 Inner Circle social recovery. All Shamir/AES/Ed25519 work stays in did_rust;
+     * this object only supplies the authenticated seed and the Level 0 guardian DIDs.
+     */
+    val socialRecoveryActions = object : SocialRecoveryActions {
+        override suspend fun reauthenticate(): Boolean =
+            authenticator.authenticate("Re-authenticate to issue 2-of-3 recovery shards")
+
+        override suspend fun level0GuardianDids(): List<String> = contactStore.listContacts()
+            .filter { it.trustLevel == PeerTrustLevel.LEVEL0 && !it.isRevoked && it.peerId.isNotBlank() }
+            .map { it.peerId }
+
+        override suspend fun issueShards(guardianDids: List<String>): List<String> {
+            val seed = sessionManager.getUnlockedSeed()
+            return cryptoBridge.splitRootSeedShards(seed, guardianDids)
+        }
+
+        override suspend fun reconstruct(shards: List<String>): ByteArray =
+            cryptoBridge.reconstructRootSeedFromShards(shards)
     }
 }

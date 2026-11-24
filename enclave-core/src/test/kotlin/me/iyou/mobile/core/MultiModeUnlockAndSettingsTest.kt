@@ -1,6 +1,11 @@
 package me.iyou.mobile.core
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import me.iyou.mobile.core.crypto.DeterministicMockDidRustBridge
 import me.iyou.mobile.core.crypto.EnclaveSessionManager
 import me.iyou.mobile.core.crypto.InMemorySeedStore
@@ -19,6 +24,7 @@ import me.iyou.mobile.core.storage.FilePersonaCacheStore
 import me.iyou.mobile.core.storage.InMemoryEnclavePreferencesStore
 import org.junit.jupiter.api.Test
 import java.io.File
+import java.security.MessageDigest
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -375,4 +381,50 @@ class MultiModeUnlockAndSettingsTest {
         assertFalse(s.isStepUpLockActive)
         assertEquals("Enclave Unpaired & Wiped", s.statusMessage)
     }
+
+    @Test
+    fun testDeviceUnpairEventDeviceSigWireParity() = runBlocking {
+        val seedStore = InMemorySeedStore()
+        val session = EnclaveSessionManager(GraceWindowDuration.FIVE_MINUTES)
+        val bridge = DeterministicMockDidRustBridge()
+        val store = EnclaveStore(
+            seedStore = seedStore,
+            preferencesStore = InMemoryEnclavePreferencesStore(),
+            cryptoBridge = bridge,
+            authenticator = MockBiometricAuthenticator(),
+            sessionManager = session
+        )
+
+        store.dispatch(EnclaveIntent.CreateNewEnclave)
+        val seed = session.getUnlockedSeed()
+        val deviceDid = bridge.derivePersona(seed, 1L).didKey
+        val event = Json.parseToJsonElement(bridge.buildDeviceUnpairEvent(seed, deviceDid)).jsonObject
+
+        assertEquals(24133L, event["kind"]!!.jsonPrimitive.long)
+
+        val tags = event["tags"]!!.jsonArray.map { tag ->
+            tag.jsonArray.map { it.jsonPrimitive.content }
+        }
+        assertTrue(listOf("t", "iyou-device-unpair") in tags)
+        assertTrue(listOf("d", deviceDid) in tags)
+
+        val deviceSig = tags.first { it.first() == "device_sig" }[1]
+        val createdAt = event["created_at"]!!.jsonPrimitive.long
+        val message = "iyou-device-unpair:$deviceDid:$createdAt"
+        val expectedHash = sha256Hex(message)
+        assertEquals(128, deviceSig.length)
+        assertEquals(expectedHash + expectedHash, deviceSig)
+
+        val content = Json.parseToJsonElement(event["content"]!!.jsonPrimitive.content).jsonObject
+        assertEquals("unpair_device", content["action"]!!.jsonPrimitive.content)
+        assertEquals(deviceDid, content["device_did"]!!.jsonPrimitive.content)
+        // The signed message is exactly "iyou-device-unpair:<device_did>:<created_at>".
+        assertEquals(message, content["device_sig_message"]!!.jsonPrimitive.content)
+        assertEquals(expectedHash, content["device_sig_hash"]!!.jsonPrimitive.content)
+    }
+
+    private fun sha256Hex(input: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(input.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 }

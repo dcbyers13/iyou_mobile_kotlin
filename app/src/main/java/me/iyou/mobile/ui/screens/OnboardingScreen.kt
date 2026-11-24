@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -22,7 +23,8 @@ import me.iyou.mobile.ui.theme.*
 @Composable
 fun OnboardingScreen(
     onInitialize: () -> Unit,
-    onLinkDesktop: () -> Unit
+    onLinkDesktop: () -> Unit,
+    onRecoverViaInnerCircle: () -> Unit = {}
 ) {
     val colors = LocalEnclaveColors.current
 
@@ -96,6 +98,22 @@ fun OnboardingScreen(
             Icon(Icons.Default.Link, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
             Text("Link Desktop Enclave (QR)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        OutlinedButton(
+            onClick = onRecoverViaInnerCircle,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textPrimary),
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.border),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Default.People, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Recover via Inner Circle (2-of-3 Shards)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
