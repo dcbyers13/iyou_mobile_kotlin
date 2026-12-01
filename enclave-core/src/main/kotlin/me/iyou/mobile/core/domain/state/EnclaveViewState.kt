@@ -33,7 +33,7 @@ data class EnclaveViewState(
     val statusMessage: String? = null,
     val error: EnclaveError? = null,
     val unlockMode: EnclaveUnlockMode = EnclaveUnlockMode.BIOMETRIC_ONLY,
-    val isSimpleMode: Boolean = false,
+    val isSimpleMode: Boolean = true,
     val relayEndpoints: List<String> = listOf("wss://relay.iyou.me"),
     val activeRelayUrl: String = "wss://relay.iyou.me",
     val pendingContactProposal: InboundContactProposal? = null,
@@ -62,4 +62,7 @@ data class EnclaveViewState(
 
     val isUnlocked: Boolean
         get() = status is EnclaveStatus.Unlocked
+
+    val isLocked: Boolean
+        get() = status is EnclaveStatus.Locked
 }

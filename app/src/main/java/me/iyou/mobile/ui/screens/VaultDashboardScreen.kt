@@ -166,6 +166,7 @@ fun VaultDashboardScreen(
                             onMyQrClick = { activeDetailTab = DetailPaneTab.MY_QR },
                             onPairClick = { activeDetailTab = DetailPaneTab.DESKTOP_PAIRING },
                             onContactsClick = { activeDetailTab = DetailPaneTab.CONTACTS },
+                            onUnlockClick = onUnlockClick,
                             onSelectPersona = onSelectPersona,
                             onIntent = onIntent
                         )
@@ -188,140 +189,73 @@ fun VaultDashboardScreen(
                             onPairClick = { activeDetailTab = DetailPaneTab.DESKTOP_PAIRING },
                             onContactsClick = { activeDetailTab = DetailPaneTab.CONTACTS }
                         )
-                    }
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                        Spacer(modifier = Modifier.height(20.dp))
 
-                    // Personas Selector Section
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                        // Personas Selector Section
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "PERSONAS (PROJECT ZERO)",
+                                color = colors.textSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.sp
+                            )
+
+                            if (!state.isDependentLeaf) {
+                                TextButton(
+                                    onClick = onCreatePersonaClick,
+                                    enabled = state.isUnlocked,
+                                    modifier = Modifier.semantics { contentDescription = "Create new contextual persona" }
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.accent)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("+ New (L2)", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        state.availablePersonas.filter { !it.isRootAnchor }.forEach { persona ->
+                            PersonaRowItem(
+                                persona = persona,
+                                isActive = persona.didKey == state.activePersona.didKey,
+                                onSelect = { onSelectPersona(persona) }
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        // Biometric Grace Window Pills
                         Text(
-                            text = "PERSONAS (PROJECT ZERO)",
-                            color = TextSlate400,
+                            text = "BIOMETRIC GRACE WINDOW",
+                            color = colors.textSecondary,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp
                         )
-
-                        if (!state.isDependentLeaf) {
-                            TextButton(
-                                onClick = onCreatePersonaClick,
-                                enabled = state.isUnlocked,
-                                modifier = Modifier.semantics { contentDescription = "Create new contextual persona" }
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.accent)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("+ New (L2)", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    state.availablePersonas.filter { !it.isRootAnchor }.forEach { persona ->
-                        PersonaRowItem(
-                            persona = persona,
-                            isActive = persona.didKey == state.activePersona.didKey,
-                            onSelect = { onSelectPersona(persona) }
-                        )
                         Spacer(modifier = Modifier.height(8.dp))
+                        AccessibleGraceWindowSelector(
+                            selected = state.graceWindow,
+                            onSelect = { onIntent(EnclaveIntent.SetGraceWindow(it)) }
+                        )
                     }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Biometric Grace Window Pills
-                    Text(
-                        text = "BIOMETRIC GRACE WINDOW",
-                        color = TextSlate400,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    AccessibleGraceWindowSelector(
-                        selected = state.graceWindow,
-                        onSelect = { onIntent(EnclaveIntent.SetGraceWindow(it)) }
-                    )
 
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    // Bottom Action Gate: Panic Lock when Unlocked vs. Unlock Enclave / Step-Up Badge when Locked
-                    if (state.isUnlocked) {
-                        Button(
-                            onClick = onPanicLock,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .semantics { contentDescription = "Panic Lock: purge all volatile root seed buffers from memory" },
-                            colors = ButtonDefaults.buttonColors(containerColor = RoseRed.copy(alpha = 0.15f)),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, RoseRed.copy(alpha = 0.4f)),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Default.Bolt, contentDescription = null, tint = RoseRed, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Panic Lock (Purge Memory)", color = RoseRed, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            if (state.isStepUpLockActive) {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = WarningYellow.copy(alpha = 0.15f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.4f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
-                                    ) {
-                                        Icon(Icons.Default.Shield, contentDescription = null, tint = WarningYellow, modifier = Modifier.size(14.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Step-Up Protection Active — Passphrase Required",
-                                            color = WarningYellow,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                            } else if (state.unlockMode == EnclaveUnlockMode.BIOMETRIC_ONLY && state.hasConfiguredPin) {
-                                Button(
-                                    onClick = { onIntent(EnclaveIntent.ElevateStepUpLock) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .semantics { contentDescription = "Step-Up Lock: require PIN on next unlock" },
-                                    colors = ButtonDefaults.buttonColors(containerColor = WarningYellow.copy(alpha = 0.12f)),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.4f)),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Icon(Icons.Default.Shield, contentDescription = null, tint = WarningYellow, modifier = Modifier.size(14.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Step-Up Lock (Require PIN)", color = WarningYellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
-
-                            Button(
-                                onClick = onUnlockClick,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .semantics { contentDescription = "Unlock Enclave" },
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(Icons.Default.LockOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Unlock Enclave", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
+                    // Bottom Action Gate: Panic Lock when Unlocked vs. Unlock Vault / Step-Up Badge when Locked
+                    VaultBottomActionGate(
+                        state = state,
+                        onUnlockClick = onUnlockClick,
+                        onPanicLock = onPanicLock,
+                        onIntent = onIntent
+                    )
 
                     // Toast messages
                     state.statusMessage?.let { msg ->
@@ -438,6 +372,7 @@ fun VaultDashboardScreen(
                         onMyQrClick = onMyQrClick,
                         onPairClick = onPairClick,
                         onContactsClick = onContactsClick,
+                        onUnlockClick = onUnlockClick,
                         onSelectPersona = onSelectPersona,
                         onIntent = onIntent
                     )
@@ -469,7 +404,7 @@ fun VaultDashboardScreen(
                     ) {
                         Text(
                             text = "PERSONAS (PROJECT ZERO)",
-                            color = TextSlate400,
+                            color = colors.textSecondary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 1.sp
@@ -498,84 +433,17 @@ fun VaultDashboardScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                     }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Bottom Action Gate: Panic Lock when Unlocked vs. Unlock Enclave / Step-Up Badge when Locked
-                    if (state.isUnlocked) {
-                        Button(
-                            onClick = onPanicLock,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .semantics { contentDescription = "Panic lock: purge memory" },
-                            colors = ButtonDefaults.buttonColors(containerColor = RoseRed.copy(alpha = 0.15f)),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, RoseRed.copy(alpha = 0.4f)),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Default.Bolt, contentDescription = null, tint = RoseRed, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Panic Lock (Purge Memory)", color = RoseRed, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            if (state.isStepUpLockActive) {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = WarningYellow.copy(alpha = 0.15f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.4f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
-                                    ) {
-                                        Icon(Icons.Default.Shield, contentDescription = null, tint = WarningYellow, modifier = Modifier.size(14.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Step-Up Protection Active — Passphrase Required",
-                                            color = WarningYellow,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                            } else if (state.unlockMode == EnclaveUnlockMode.BIOMETRIC_ONLY && state.hasConfiguredPin) {
-                                Button(
-                                    onClick = { onIntent(EnclaveIntent.ElevateStepUpLock) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .semantics { contentDescription = "Step-Up Lock: require PIN on next unlock" },
-                                    colors = ButtonDefaults.buttonColors(containerColor = WarningYellow.copy(alpha = 0.12f)),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.4f)),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Icon(Icons.Default.Shield, contentDescription = null, tint = WarningYellow, modifier = Modifier.size(14.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Step-Up Lock (Require PIN)", color = WarningYellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
-
-                            Button(
-                                onClick = onUnlockClick,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .semantics { contentDescription = "Unlock Enclave" },
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(Icons.Default.LockOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Unlock Enclave", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
                 }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Bottom Thumb-Zone Action Gate (rendered in both Simple Mode and Advanced Mode)
+                VaultBottomActionGate(
+                    state = state,
+                    onUnlockClick = onUnlockClick,
+                    onPanicLock = onPanicLock,
+                    onIntent = onIntent
+                )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -1168,15 +1036,104 @@ fun InlineDesktopPairingPane(
 }
 
 @Composable
+fun VaultBottomActionGate(
+    state: EnclaveViewState,
+    onUnlockClick: () -> Unit,
+    onPanicLock: () -> Unit,
+    onIntent: (EnclaveIntent) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val unlockLabel = if (state.isSimpleMode) "Unlock Vault" else "Unlock Enclave"
+    val lockLabel = if (state.isSimpleMode) "Lock Vault (Panic Lock)" else "Panic Lock (Purge Memory)"
+
+    if (state.isUnlocked) {
+        Button(
+            onClick = onPanicLock,
+            modifier = modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = "Lock Vault: purge all volatile root seed buffers from memory and engage Step-Up Protection" },
+            colors = ButtonDefaults.buttonColors(containerColor = RoseRed.copy(alpha = 0.15f)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, RoseRed.copy(alpha = 0.4f)),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(Icons.Default.Bolt, contentDescription = null, tint = RoseRed, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(lockLabel, color = RoseRed, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    } else {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (state.isStepUpLockActive) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = WarningYellow.copy(alpha = 0.15f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Default.Shield, contentDescription = null, tint = WarningYellow, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Step-Up Protection Active — Passphrase Required",
+                            color = WarningYellow,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            } else if (state.unlockMode == EnclaveUnlockMode.BIOMETRIC_ONLY && state.hasConfiguredPin) {
+                Button(
+                    onClick = { onIntent(EnclaveIntent.ElevateStepUpLock) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "Step-Up Lock: require PIN on next unlock" },
+                    colors = ButtonDefaults.buttonColors(containerColor = WarningYellow.copy(alpha = 0.12f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.4f)),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.Shield, contentDescription = null, tint = WarningYellow, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Step-Up Lock (Require PIN)", color = WarningYellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            Button(
+                onClick = onUnlockClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .semantics { contentDescription = unlockLabel },
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.LockOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(unlockLabel, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
 fun SimpleModeCard(
     state: EnclaveViewState,
     onScanClick: () -> Unit,
     onMyQrClick: () -> Unit,
-    onPairClick: () -> Unit,
+    onPairClick: () -> Unit = {},
     onContactsClick: () -> Unit,
+    onUnlockClick: () -> Unit = {},
     onSelectPersona: (Persona) -> Unit = {},
     onIntent: (EnclaveIntent) -> Unit = {}
 ) {
+    val colors = LocalEnclaveColors.current
     val signablePersonas = remember(state.availablePersonas, state.activePersona) {
         val filtered = (state.personas.ifEmpty { state.availablePersonas }).filter { !it.isRootAnchor }
         if (filtered.isEmpty()) listOf(state.activePersona) else filtered
@@ -1214,7 +1171,10 @@ fun SimpleModeCard(
         }
     }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxWidth()
@@ -1227,13 +1187,25 @@ fun SimpleModeCard(
                 "Contextual Profile (L${if (persona.level > 0) persona.level else persona.index})"
             }
 
-            val colors = LocalEnclaveColors.current
             Card(
+                onClick = {
+                    if (state.isLocked) {
+                        onUnlockClick()
+                    } else if (!isSelected) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onSelectPersona(persona)
+                        onIntent(EnclaveIntent.SelectPersona(persona))
+                    } else if (signablePersonas.size > 1) {
+                        val nextIndex = (pagerState.currentPage + 1) % signablePersonas.size
+                        coroutineScope.launch { pagerState.animateScrollToPage(nextIndex) }
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 4.dp)
                     .semantics {
-                        contentDescription = "${persona.label}, $tierText, ${if (isSelected) "Active Signer" else "Inactive"}"
+                        val lockHint = if (state.isLocked) ", Locked, tap to unlock vault" else ""
+                        contentDescription = "${persona.label}, $tierText, ${if (isSelected) "Active Signer" else "Inactive"}$lockHint"
                         if (signablePersonas.size > 1) {
                             customActions = listOf(
                                 CustomAccessibilityAction("Next identity") {
@@ -1280,9 +1252,15 @@ fun SimpleModeCard(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Icon(
-                        imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.AccountCircle,
+                        imageVector = if (state.isLocked) {
+                            Icons.Default.Lock
+                        } else if (isSelected) {
+                            Icons.Default.CheckCircle
+                        } else {
+                            Icons.Default.AccountCircle
+                        },
                         contentDescription = null,
-                        tint = if (isSelected) colors.accent else colors.textSecondary,
+                        tint = if (state.isLocked) WarningYellow else if (isSelected) colors.accent else colors.textSecondary,
                         modifier = Modifier.size(60.dp)
                     )
 
@@ -1314,9 +1292,14 @@ fun SimpleModeCard(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = if (state.isUnlocked) "Hardware Enclave Unlocked" else "Hardware Enclave Locked",
+                        text = if (state.isUnlocked) {
+                            "Hardware Enclave Unlocked"
+                        } else {
+                            "Hardware Enclave Locked · Tap to unlock vault"
+                        },
                         color = if (state.isUnlocked) EmeraldGreen else RoseRed,
-                        fontSize = 13.sp
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
                     )
 
                     Spacer(modifier = Modifier.height(6.dp))
@@ -1340,7 +1323,7 @@ fun SimpleModeCard(
                     } else {
                         Text(
                             text = "Swipe to Activate",
-                            color = TextSlate400,
+                            color = colors.textSecondary,
                             fontSize = 11.sp
                         )
                     }
@@ -1348,7 +1331,7 @@ fun SimpleModeCard(
             }
         }
 
-        // Minimal high-contrast page indicator dots (0xFFFFFFFF active, 0xFF334155 inactive)
+        // Minimal high-contrast page indicator dots
         if (signablePersonas.size > 1) {
             Spacer(modifier = Modifier.height(10.dp))
             Column(
@@ -1361,33 +1344,94 @@ fun SimpleModeCard(
                 ) {
                     signablePersonas.forEachIndexed { index, _ ->
                         val isActive = index == pagerState.currentPage
+                        val activeDot = if (colors.isDark) Color(0xFFFFFFFF) else colors.accent
+                        val inactiveDot = if (colors.isDark) Color(0xFF334155) else colors.border
                         Box(
                             modifier = Modifier
                                 .size(if (isActive) 8.dp else 6.dp)
                                 .clip(CircleShape)
-                                .background(if (isActive) Color(0xFFFFFFFF) else Color(0xFF334155))
+                                .background(if (isActive) activeDot else inactiveDot)
                         )
                     }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Swipe card to switch identity",
-                    color = TextSlate400,
+                    color = colors.textSecondary,
                     fontSize = 11.sp
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // Simple Mode Primary Action Bar: Scan QR + My QR
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Button(
+                onClick = onScanClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(54.dp)
+                    .semantics { contentDescription = "Scan QR" },
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Scan QR", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+
+            Button(
+                onClick = onMyQrClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(54.dp)
+                    .semantics { contentDescription = "My QR" },
+                colors = ButtonDefaults.buttonColors(containerColor = colors.card),
+                border = androidx.compose.foundation.BorderStroke(1.dp, colors.border),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Default.QrCode, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("My QR", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // High-Contrast Peer Contacts Pill (elevated surfaceCard + 1.dp border for AUDITOR_DAYLIGHT over bright wallpapers)
+        Surface(
+            onClick = onContactsClick,
+            color = colors.card,
+            shape = CircleShape,
+            shadowElevation = 2.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.border),
+            modifier = Modifier.semantics { contentDescription = "Open Peer Contacts" }
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.People,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Peer Contacts",
+                    color = colors.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
     }
-
-    Spacer(modifier = Modifier.height(18.dp))
-
-    // Primary 4-Button Quick Action Bar (OMNI-ENCLAVE-UI-V1 §3.3)
-    EnclaveQuickActionBar(
-        onScanClick = onScanClick,
-        onMyQrClick = onMyQrClick,
-        onPairClick = onPairClick,
-        onContactsClick = onContactsClick
-    )
 }
 
 @Composable
@@ -1397,7 +1441,8 @@ fun SimpleModeCard(
     onScanClick: () -> Unit,
     onMyQrClick: () -> Unit,
     onPairClick: () -> Unit,
-    onContactsClick: () -> Unit
+    onContactsClick: () -> Unit,
+    onUnlockClick: () -> Unit = {}
 ) {
     SimpleModeCard(
         state = EnclaveViewState(
@@ -1413,7 +1458,8 @@ fun SimpleModeCard(
         onScanClick = onScanClick,
         onMyQrClick = onMyQrClick,
         onPairClick = onPairClick,
-        onContactsClick = onContactsClick
+        onContactsClick = onContactsClick,
+        onUnlockClick = onUnlockClick
     )
 }
 
@@ -1495,7 +1541,7 @@ fun QuickActionButton(
             Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = label,
-                color = colors.textPrimary,
+                color = if (isPrimary) Color.White else colors.textPrimary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,

@@ -93,10 +93,29 @@ class MultiModeUnlockAndSettingsTest {
         s = store.getState()
         assertEquals("Chief Identity Officer", s.activePersona.label)
 
-        // Simple mode toggle
+        // Simple Mode is the default experience on fresh installs
+        assertTrue(s.isSimpleMode)
+        assertTrue(prefsStore.isSimpleMode())
+
+        // Advanced Mode toggle disables Simple Mode; toggling off restores Simple Mode
+        store.dispatch(EnclaveIntent.SetSimpleMode(false))
+        s = store.getState()
+        assertFalse(s.isSimpleMode)
+        assertFalse(prefsStore.isSimpleMode())
+
         store.dispatch(EnclaveIntent.SetSimpleMode(true))
         s = store.getState()
         assertTrue(s.isSimpleMode)
+        assertTrue(prefsStore.isSimpleMode())
+
+        // Verify FileEnclavePreferencesStore defaults isSimpleMode to true on fresh file
+        val tempSimplePrefsFile = File.createTempFile("prefs_simple_default", ".json")
+        tempSimplePrefsFile.delete()
+        tempSimplePrefsFile.deleteOnExit()
+        val fileSimplePrefs = FileEnclavePreferencesStore(tempSimplePrefsFile)
+        assertTrue(fileSimplePrefs.isSimpleMode())
+        fileSimplePrefs.saveSimpleMode(false)
+        assertFalse(FileEnclavePreferencesStore(tempSimplePrefsFile).isSimpleMode())
 
         // Grace window update
         store.dispatch(EnclaveIntent.SetGraceWindow(GraceWindowDuration.FIFTEEN_MINUTES))
@@ -319,6 +338,7 @@ class MultiModeUnlockAndSettingsTest {
 
         var s = store.getState()
         assertTrue(s.isUnlocked)
+        assertFalse(s.isLocked)
         assertTrue(s.hasConfiguredPin)
         assertFalse(s.isStepUpLockActive)
 
@@ -326,6 +346,7 @@ class MultiModeUnlockAndSettingsTest {
         store.dispatch(EnclaveIntent.PanicLock)
         s = store.getState()
         assertFalse(s.isUnlocked)
+        assertTrue(s.isLocked)
         assertTrue(s.isStepUpLockActive)
         assertEquals("Enclave Locked (Panic Lock Active)", s.statusMessage)
 

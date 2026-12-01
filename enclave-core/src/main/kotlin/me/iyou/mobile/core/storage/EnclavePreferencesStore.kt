@@ -37,7 +37,7 @@ interface EnclavePreferencesStore {
 @Serializable
 data class EnclavePreferencesModel(
     @SerialName("simple_mode")
-    val simpleMode: Boolean = false,
+    val simpleMode: Boolean = true,
     @SerialName("relay_endpoints")
     val relayEndpoints: List<String> = listOf("wss://relay.iyou.me"),
     @SerialName("has_completed_grace_window_setup")
@@ -55,7 +55,7 @@ data class EnclavePreferencesModel(
 )
 
 class InMemoryEnclavePreferencesStore(
-    private var simpleMode: Boolean = false,
+    private var simpleMode: Boolean = true,
     private val endpoints: MutableList<String> = mutableListOf("wss://relay.iyou.me"),
     private var graceWindowSetupCompleted: Boolean = false,
     private var themeMode: EnclaveThemeMode = EnclaveThemeMode.OBSIDIAN_DARK,

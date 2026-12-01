@@ -654,23 +654,37 @@ fun SettingsDialog(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Simple Mode Toggle
+                // Advanced Mode Toggle (Simple Mode is default)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(SurfaceDark)
+                        .background(colors.card)
+                        .border(1.dp, colors.border, RoundedCornerShape(10.dp))
                         .padding(14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text("Simple Mode", color = TextSlate100, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Hide technical DID details in UI", color = TextSlate400, fontSize = 11.sp)
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Advanced Mode",
+                            color = colors.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Show technical DIDs, derivation indices, credentials, and pairing tools.",
+                            color = colors.textSecondary,
+                            fontSize = 11.sp
+                        )
                     }
                     Switch(
-                        checked = state.isSimpleMode,
-                        onCheckedChange = { onIntent(EnclaveIntent.SetSimpleMode(it)) }
+                        checked = !state.isSimpleMode,
+                        onCheckedChange = { isAdvanced -> onIntent(EnclaveIntent.SetSimpleMode(!isAdvanced)) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = colors.accent
+                        )
                     )
                 }
 
