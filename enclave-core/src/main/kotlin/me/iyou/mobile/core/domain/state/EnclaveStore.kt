@@ -14,6 +14,7 @@ import me.iyou.mobile.core.crypto.DidRustBridge
 import me.iyou.mobile.core.crypto.EnclaveSessionManager
 import me.iyou.mobile.core.crypto.MockBiometricAuthenticator
 import me.iyou.mobile.core.crypto.PairedVaultManifest
+import me.iyou.mobile.core.crypto.PairingManifestPersona
 import me.iyou.mobile.core.crypto.SecureSeedBuffer
 import me.iyou.mobile.core.crypto.SeedStore
 import me.iyou.mobile.core.domain.models.EnclaveAccentColor
@@ -114,10 +115,12 @@ class EnclaveStore(
                 try {
                     val rawSeed = cryptoBridge.generateRootSeed()
                     importSeedInternal(rawSeed)
+                    preferencesStore.savePairedHomeDeviceDid(null)
                     _state.value = _state.value.copy(
                         hasBackedUpVault = false,
                         isDependentLeaf = false,
-                        isUnbackedBannerDismissed = false
+                        isUnbackedBannerDismissed = false,
+                        pairedHomeDeviceDid = null
                     )
                 } catch (e: EnclaveError) {
                     _state.value = _state.value.copy(error = e)
@@ -140,7 +143,7 @@ class EnclaveStore(
             }
             is EnclaveIntent.ImportManifest -> {
                 try {
-                    importManifestInternal(intent.manifest)
+                    importManifestInternal(intent.manifest, intent.pairedHomeDeviceDid)
                     _state.value = _state.value.copy(
                         hasBackedUpVault = true,
                         isDependentLeaf = false
@@ -240,18 +243,31 @@ class EnclaveStore(
             }
             is EnclaveIntent.UpdatePersonaLabel -> {
                 try {
-                    personaCacheStore.updatePersonaLabel(intent.didKey, intent.newLabel)
-                    val updatedPersonas = _state.value.availablePersonas.map { p ->
-                        if (p.didKey == intent.didKey) p.copy(label = intent.newLabel.trim()) else p
+                    val existing = _state.value.availablePersonas.firstOrNull { it.didKey == intent.didKey }
+                        ?: personaCacheStore.loadCachedPersonas().firstOrNull { it.didKey == intent.didKey }
+                    if (existing != null && existing.isRootAnchor) {
+                        throw EnclaveError.RootAnchorRestricted
                     }
-                    val updatedActive = if (_state.value.activePersona.didKey == intent.didKey) {
-                        _state.value.activePersona.copy(label = intent.newLabel.trim())
+                    val cleanLabel = intent.newLabel.trim()
+                    personaCacheStore.updatePersonaLabel(intent.didKey, cleanLabel)
+                    var updatedTarget: Persona? = null
+                    val updatedPersonas = _state.value.availablePersonas.map { p ->
+                        if (p.didKey == intent.didKey) {
+                            p.copy(label = if (cleanLabel.isEmpty()) p.label else cleanLabel).also { updatedTarget = it }
+                        } else p
+                    }
+                    val updatedActive = if (_state.value.activePersona.didKey == intent.didKey && updatedTarget != null) {
+                        updatedTarget!!
                     } else {
                         _state.value.activePersona
+                    }
+                    if (updatedTarget != null && updatedTarget!!.index >= 2L) {
+                        homeSyncOutboxStore.enqueuePersonaUpdate(updatedTarget!!)
                     }
                     _state.value = _state.value.copy(
                         availablePersonas = updatedPersonas,
                         activePersona = updatedActive,
+                        pendingSyncCount = homeSyncOutboxStore.listPendingItems().size,
                         statusMessage = "Persona Label Updated",
                         error = null
                     )
@@ -261,11 +277,30 @@ class EnclaveStore(
                     _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Update label failed"))
                 }
             }
+            is EnclaveIntent.UpdatePersonaProfile -> {
+                updatePersonaProfileInternal(
+                    didKey = intent.didKey,
+                    newLabel = intent.newLabel,
+                    handle = intent.handle
+                )
+            }
+            is EnclaveIntent.UpdatePersonaHandle -> {
+                val existingLabel = _state.value.availablePersonas.firstOrNull { it.didKey == intent.didKey }?.label ?: ""
+                updatePersonaProfileInternal(
+                    didKey = intent.didKey,
+                    newLabel = existingLabel,
+                    handle = intent.handle
+                )
+            }
+            is EnclaveIntent.RefreshPersonasFromManifest -> {
+                refreshPersonasFromManifestInternal(intent.personas)
+            }
             is EnclaveIntent.CreateContextualPersona -> {
                 try {
                     if (_state.value.isDependentLeaf) {
                         throw EnclaveError.CryptoBridgeFailed("Dependent leaf is restricted to their delegated persona and cannot derive root subkeys.")
                     }
+                    val (cleanHandle, derivedNip05) = Persona.normalizeHandle(intent.handle)
                     val seed = sessionManager.getUnlockedSeed()
                     val maxIndex = _state.value.availablePersonas.map { it.index }.maxOrNull() ?: 1L
                     val nextIndex = maxOf(maxIndex + 1L, 2L)
@@ -276,24 +311,22 @@ class EnclaveStore(
                         level = derived.level,
                         index = derived.index,
                         didKey = derived.didKey,
-                        label = finalLabel
+                        label = finalLabel,
+                        handle = cleanHandle,
+                        nip05 = derivedNip05,
+                        nostrPubkeyHex = derived.nostrPubkeyHex
                     )
 
                     val updatedList = _state.value.availablePersonas + newPersona
-                    val syncPayload = """{"derivation_index":${newPersona.index},"label":"${newPersona.label}","did":"${newPersona.didKey}","level":${newPersona.level}}"""
-                    val syncItem = PendingSyncItem(
-                        kind = SyncItemKind.PERSONA_UPDATE,
-                        payloadJson = syncPayload
-                    )
-                    homeSyncOutboxStore.enqueueItem(syncItem)
+                    personaCacheStore.saveCachedPersonas(updatedList)
+                    homeSyncOutboxStore.enqueuePersonaUpdate(newPersona)
 
                     _state.value = _state.value.copy(
                         availablePersonas = updatedList,
-                        pendingSyncCount = _state.value.pendingSyncCount + 1,
+                        pendingSyncCount = homeSyncOutboxStore.listPendingItems().size,
                         statusMessage = "Created $finalLabel",
                         error = null
                     )
-                    personaCacheStore.saveCachedPersonas(updatedList)
                 } catch (e: EnclaveError) {
                     _state.value = _state.value.copy(error = e)
                 } catch (e: Exception) {
@@ -627,10 +660,11 @@ class EnclaveStore(
             is EnclaveIntent.FlushHomeSyncOutbox -> {
                 try {
                     val seed = sessionManager.getUnlockedSeed()
+                    val targetHome = _state.value.pairedHomeDeviceDid?.takeIf { it.isNotBlank() } ?: "did:key:z6MkDesktopEnclave"
                     val result = homeSyncFlushService.flushOutbox(
                         seed = seed,
                         deviceDerivationIndex = 1L,
-                        targetHomeDid = "did:key:z6MkDesktopEnclave",
+                        targetHomeDid = targetHome,
                         relayEndpoints = _state.value.relayEndpoints,
                         timeoutSeconds = 4.0
                     )
@@ -823,6 +857,7 @@ class EnclaveStore(
         val storedCreds = credentialStore.listCredentials(includeExpired = false)
         val syncAppIcon = preferencesStore.isSyncAppIconToTheme()
         val isStepUpActive = preferencesStore.isStepUpLockActive()
+        val pairedHomeDid = preferencesStore.loadPairedHomeDeviceDid()
         val hasWrapped = try { seedStore.loadWrappedPayload("check") != null } catch (_: Exception) { false }
         val hasConfiguredPin = mode.requiresPassphrase || hasWrapped
         sessionManager.setStepUpLockActive(isStepUpActive)
@@ -838,6 +873,7 @@ class EnclaveStore(
                 syncAppIconToTheme = syncAppIcon,
                 isStepUpLockActive = isStepUpActive,
                 hasConfiguredPin = hasConfiguredPin,
+                pairedHomeDeviceDid = pairedHomeDid,
                 backgroundImageFilename = wallpaper,
                 pendingSyncCount = pendingCount,
                 storedCredentials = storedCreds,
@@ -862,6 +898,7 @@ class EnclaveStore(
                 syncAppIconToTheme = syncAppIcon,
                 isStepUpLockActive = isStepUpActive,
                 hasConfiguredPin = hasConfiguredPin,
+                pairedHomeDeviceDid = pairedHomeDid,
                 backgroundImageFilename = wallpaper,
                 pendingSyncCount = pendingCount,
                 storedCredentials = storedCreds,
@@ -929,33 +966,175 @@ class EnclaveStore(
         )
     }
 
-    private suspend fun importManifestInternal(manifest: PairedVaultManifest) {
+    private suspend fun updatePersonaProfileInternal(
+        didKey: String,
+        newLabel: String,
+        handle: String?
+    ) {
+        try {
+            var existing = _state.value.availablePersonas.firstOrNull { it.didKey == didKey }
+            if (existing == null) {
+                existing = personaCacheStore.loadCachedPersonas().firstOrNull { it.didKey == didKey }
+            }
+            if (existing == null) {
+                // Explicitly reject Level 0 DID even if not present in cached signable personas
+                val rootDid = try {
+                    val seed = sessionManager.getUnlockedSeed()
+                    cryptoBridge.derivePersona(seed, 0).didKey
+                } catch (_: Exception) {
+                    null
+                }
+                if (rootDid != null && rootDid == didKey) {
+                    throw EnclaveError.RootAnchorRestricted
+                }
+                throw EnclaveError.InvalidChallengeUri("Persona not found for DID $didKey")
+            }
+            if (existing.isRootAnchor || existing.index < 1L) {
+                throw EnclaveError.RootAnchorRestricted
+            }
+
+            val (cleanHandle, derivedNip05) = Persona.normalizeHandle(handle)
+            val trimmedLabel = newLabel.trim()
+            val finalLabel = if (trimmedLabel.isEmpty()) existing.label else trimmedLabel
+
+            personaCacheStore.updatePersonaProfile(
+                didKey = didKey,
+                newLabel = finalLabel,
+                handle = cleanHandle,
+                nip05 = derivedNip05
+            )
+
+            val updated = existing.copy(
+                label = finalLabel,
+                handle = cleanHandle,
+                nip05 = derivedNip05
+            )
+
+            val updatedPersonas = _state.value.availablePersonas.map { p ->
+                if (p.didKey == didKey) updated else p
+            }
+            val updatedActive = if (_state.value.activePersona.didKey == didKey) updated else _state.value.activePersona
+
+            if (updated.index >= 2L) {
+                homeSyncOutboxStore.enqueuePersonaUpdate(updated)
+            }
+
+            _state.value = _state.value.copy(
+                availablePersonas = updatedPersonas,
+                activePersona = updatedActive,
+                pendingSyncCount = homeSyncOutboxStore.listPendingItems().size,
+                statusMessage = "Persona Profile Updated",
+                error = null
+            )
+        } catch (e: EnclaveError) {
+            _state.value = _state.value.copy(error = e)
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Update profile failed"))
+        }
+    }
+
+    private suspend fun refreshPersonasFromManifestInternal(manifestPersonas: List<PairingManifestPersona>) {
+        val existingPersonas = try {
+            personaCacheStore.loadCachedPersonas().ifEmpty { _state.value.availablePersonas }
+        } catch (_: Exception) {
+            _state.value.availablePersonas
+        }
+        val unlockedSeed = try { sessionManager.getUnlockedSeed() } catch (_: Exception) { null }
+        val incoming = mutableListOf<Persona>()
+
+        for (p in manifestPersonas) {
+            if (p.derivationIndex <= 0L || p.level <= 0L) continue // Strictly exclude Level 0
+            val (cleanHandle, resolvedNip05) = Persona.sanitizeInboundHandle(p.handle, p.nip05)
+
+            val derived = if (unlockedSeed != null) {
+                try { cryptoBridge.derivePersona(unlockedSeed, p.derivationIndex) } catch (_: Exception) { null }
+            } else null
+
+            if (derived != null) {
+                val label = p.name.trim().ifEmpty { derived.label }
+                incoming.add(
+                    Persona(
+                        level = derived.level,
+                        index = derived.index,
+                        didKey = derived.didKey,
+                        label = label,
+                        handle = cleanHandle,
+                        nip05 = resolvedNip05,
+                        isDependentLeaf = false,
+                        nostrPubkeyHex = derived.nostrPubkeyHex,
+                        active = p.active
+                    )
+                )
+            } else {
+                val existing = existingPersonas.firstOrNull { it.index == p.derivationIndex }
+                if (existing != null) {
+                    val label = p.name.trim().ifEmpty { existing.label }
+                    incoming.add(
+                        existing.copy(
+                            label = label,
+                            handle = cleanHandle,
+                            nip05 = resolvedNip05,
+                            active = p.active
+                        )
+                    )
+                }
+            }
+        }
+
+        if (incoming.isEmpty()) return
+        val refreshed = personaCacheStore.upsertManifestPersonas(incoming, replaceAll = false)
+        val matchingActive = refreshed.firstOrNull {
+            it.didKey == _state.value.activePersona.didKey || it.index == _state.value.activePersona.index
+        } ?: refreshed.firstOrNull { it.isPublicPersona } ?: refreshed.firstOrNull() ?: _state.value.activePersona
+
+        _state.value = _state.value.copy(
+            availablePersonas = refreshed,
+            activePersona = matchingActive,
+            statusMessage = "Personas Refreshed",
+            error = null
+        )
+    }
+
+    private suspend fun importManifestInternal(
+        manifest: PairedVaultManifest,
+        pairedHomeDeviceDid: String? = null
+    ) {
         val buffer = SecureSeedBuffer(manifest.rootSeed)
+        val existingCached = try { personaCacheStore.loadCachedPersonas() } catch (_: Exception) { emptyList() }
+        val newL1 = try { cryptoBridge.derivePersona(buffer, 1) } catch (_: Exception) { null }
+        val isSameRoot = newL1 != null && existingCached.firstOrNull { it.index == 1L }?.didKey == newL1.didKey
+
         sessionManager.storeSeed(buffer, seedStore)
 
-        // Hydrate personas from manifest (strictly excluding Level 0)
+        // Hydrate / refresh personas from manifest in place (strictly excluding Level 0)
+        val manifestPersonas = mutableListOf<Persona>()
         if (manifest.personas.isNotEmpty()) {
-            val personasToCache = mutableListOf<Persona>()
             for (p in manifest.personas) {
-                if (p.derivationIndex <= 0) continue
+                if (p.derivationIndex <= 0L || p.level <= 0L) continue
                 try {
                     val derived = cryptoBridge.derivePersona(buffer, p.derivationIndex)
-                    val label = if (p.name.isNotEmpty()) p.name else derived.label
-                    personasToCache.add(
+                    val label = p.name.trim().ifEmpty { derived.label }
+                    val (cleanHandle, resolvedNip05) = Persona.sanitizeInboundHandle(p.handle, p.nip05)
+                    manifestPersonas.add(
                         Persona(
                             level = derived.level,
                             index = derived.index,
                             didKey = derived.didKey,
                             label = label,
-                            handle = p.handle,
-                            nip05 = p.nip05
+                            handle = cleanHandle,
+                            nip05 = resolvedNip05,
+                            isDependentLeaf = false,
+                            nostrPubkeyHex = derived.nostrPubkeyHex,
+                            active = p.active
                         )
                     )
                 } catch (_: Exception) {}
             }
-            if (personasToCache.isNotEmpty()) {
-                personaCacheStore.saveCachedPersonas(personasToCache)
+            if (manifestPersonas.isNotEmpty()) {
+                personaCacheStore.upsertManifestPersonas(manifestPersonas, replaceAll = !isSameRoot)
             }
+        } else if (!isSameRoot) {
+            personaCacheStore.clearCachedPersonas()
         }
 
         // Hydrate contacts from manifest
@@ -977,9 +1156,21 @@ class EnclaveStore(
         }
 
         loadPersonasInternal(buffer)
+
+        val activeFromManifest = manifestPersonas.firstOrNull { it.active }?.let { mp ->
+            _state.value.availablePersonas.firstOrNull { it.didKey == mp.didKey }
+        }
+        val normalizedHomeDid = pairedHomeDeviceDid?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalizedHomeDid != null) {
+            preferencesStore.savePairedHomeDeviceDid(normalizedHomeDid)
+        }
+
         val expiresAt = System.currentTimeMillis() + _state.value.graceWindow.seconds * 1000L
         _state.value = _state.value.copy(
             status = EnclaveStatus.Unlocked(expiresAtEpochMs = expiresAt),
+            activePersona = activeFromManifest ?: _state.value.activePersona,
+            pairedHomeDeviceDid = normalizedHomeDid ?: _state.value.pairedHomeDeviceDid,
+            storedCredentials = credentialStore.listCredentials(includeExpired = false),
             statusMessage = "Paired Vault Manifest V2 Hydrated",
             error = null
         )
@@ -1023,13 +1214,15 @@ class EnclaveStore(
             didKey = l1Base.didKey,
             label = l1Label,
             handle = l1Cached?.handle,
-            nip05 = l1Cached?.nip05
+            nip05 = l1Cached?.nip05,
+            nostrPubkeyHex = l1Base.nostrPubkeyHex ?: l1Cached?.nostrPubkeyHex,
+            active = l1Cached?.active ?: true
         )
 
         val personas = mutableListOf(l1)
 
         // Find all cached personas with index >= 2 (strictly excluding Level 0 index 0)
-        val extraCached = cached.filter { it.index >= 2 }
+        val extraCached = cached.filter { it.index >= 2 && !it.isRootAnchor }
         if (extraCached.isNotEmpty()) {
             for (cp in extraCached) {
                 try {
@@ -1041,7 +1234,10 @@ class EnclaveStore(
                             didKey = derived.didKey,
                             label = cp.label,
                             handle = cp.handle,
-                            nip05 = cp.nip05
+                            nip05 = cp.nip05,
+                            isDependentLeaf = cp.isDependentLeaf,
+                            nostrPubkeyHex = derived.nostrPubkeyHex ?: cp.nostrPubkeyHex,
+                            active = cp.active
                         )
                     )
                 } catch (_: Exception) {}
@@ -1050,7 +1246,15 @@ class EnclaveStore(
             // Default baseline: Level 2 Contextual Persona
             try {
                 val l2Base = cryptoBridge.derivePersona(seed, 2)
-                personas.add(Persona(level = l2Base.level, index = l2Base.index, didKey = l2Base.didKey, label = l2Base.label))
+                personas.add(
+                    Persona(
+                        level = l2Base.level,
+                        index = l2Base.index,
+                        didKey = l2Base.didKey,
+                        label = l2Base.label,
+                        nostrPubkeyHex = l2Base.nostrPubkeyHex
+                    )
+                )
             } catch (_: Exception) {}
         }
 
@@ -1165,6 +1369,7 @@ class EnclaveStore(
         try { homeSyncOutboxStore.clearOutbox() } catch (_: Exception) {}
         try { preferencesStore.clearBackgroundImage() } catch (_: Exception) {}
         try { preferencesStore.saveStepUpLockActive(false) } catch (_: Exception) {}
+        try { preferencesStore.savePairedHomeDeviceDid(null) } catch (_: Exception) {}
 
         // 5. Reset internal state back to uninitialized onboarding state
         _state.value = _state.value.copy(
@@ -1182,6 +1387,7 @@ class EnclaveStore(
             isDependentLeaf = false,
             isStepUpLockActive = false,
             hasConfiguredPin = false,
+            pairedHomeDeviceDid = null,
             statusMessage = "Enclave Unpaired & Wiped",
             error = null
         )

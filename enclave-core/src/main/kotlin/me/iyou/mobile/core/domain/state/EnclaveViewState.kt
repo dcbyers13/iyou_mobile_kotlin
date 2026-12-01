@@ -55,7 +55,8 @@ data class EnclaveViewState(
     val sessionRevokeSuccess: Boolean = false,
     val syncAppIconToTheme: Boolean = false,
     val isStepUpLockActive: Boolean = false,
-    val hasConfiguredPin: Boolean = false
+    val hasConfiguredPin: Boolean = false,
+    val pairedHomeDeviceDid: String? = null
 ) {
     val personas: List<Persona>
         get() = availablePersonas
@@ -65,4 +66,7 @@ data class EnclaveViewState(
 
     val isLocked: Boolean
         get() = status is EnclaveStatus.Locked
+
+    val isStandaloneUnpaired: Boolean
+        get() = pairedHomeDeviceDid.isNullOrBlank() && !isDependentLeaf
 }

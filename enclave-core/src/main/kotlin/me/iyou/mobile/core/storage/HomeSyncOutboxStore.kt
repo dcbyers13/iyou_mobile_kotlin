@@ -4,12 +4,28 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.PendingSyncItem
+import me.iyou.mobile.core.domain.models.Persona
 import java.io.File
 
 interface HomeSyncOutboxStore {
     suspend fun listPendingItems(): List<PendingSyncItem>
     suspend fun enqueueItem(item: PendingSyncItem)
+    suspend fun enqueuePersonaUpdate(persona: Persona) {
+        if (persona.isRootAnchor || persona.index <= 0L) {
+            throw EnclaveError.RootAnchorRestricted
+        }
+        val item = PendingSyncItem.personaUpdate(
+            derivationIndex = persona.index,
+            level = persona.level,
+            did = persona.didKey,
+            label = persona.label,
+            handle = persona.handle,
+            nip05 = persona.nip05
+        )
+        enqueueItem(item)
+    }
     suspend fun markItemDelivered(id: String)
     suspend fun clearOutbox()
 }

@@ -64,9 +64,9 @@ fun MyContactQrDialog(
     val contactUri = remember(currentPersona) {
         val encDid = URLEncoder.encode(currentPersona.didKey, StandardCharsets.UTF_8.name())
         val encName = URLEncoder.encode(currentPersona.label, StandardCharsets.UTF_8.name())
-        val encPubkey = currentPersona.nostrPubkeyHex?.let { URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
-        val encHandle = currentPersona.handle?.let { "&handle=" + URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
-        val encNip05 = currentPersona.nip05?.let { "&nip05=" + URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
+        val encPubkey = currentPersona.nostrPubkeyHex?.takeIf { it.isNotBlank() }?.let { URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
+        val encHandle = currentPersona.handle?.takeIf { it.isNotBlank() }?.let { "&handle=" + URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
+        val encNip05 = currentPersona.nip05?.takeIf { it.isNotBlank() }?.let { "&nip05=" + URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
         "iyoucontact://add?did=$encDid&pubkey=$encPubkey&name=$encName$encHandle$encNip05&level=${currentPersona.level}&ver=1"
     }
 
@@ -184,7 +184,7 @@ fun MyContactQrDialog(
                             fontWeight = FontWeight.Bold
                         )
 
-                        currentPersona.handle?.let { handle ->
+                        currentPersona.handle?.takeIf { it.isNotBlank() }?.let { handle ->
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = if (handle.startsWith("@")) handle else "@$handle",
@@ -195,6 +195,15 @@ fun MyContactQrDialog(
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(colors.accent.copy(alpha = 0.15f))
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+
+                        currentPersona.nip05?.takeIf { it.isNotBlank() }?.let { nip05 ->
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = nip05,
+                                color = colors.textSecondary,
+                                fontSize = 11.sp
                             )
                         }
 

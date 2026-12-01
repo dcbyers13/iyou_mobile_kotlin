@@ -14,6 +14,8 @@ interface PersonaCacheStore {
     suspend fun loadCachedPersonas(): List<Persona>
     suspend fun saveCachedPersonas(personas: List<Persona>)
     suspend fun updatePersonaLabel(didKey: String, newLabel: String)
+    suspend fun updatePersonaProfile(didKey: String, newLabel: String, handle: String?, nip05: String?)
+    suspend fun upsertManifestPersonas(incoming: List<Persona>, replaceAll: Boolean = false): List<Persona>
     suspend fun clearCachedPersonas()
 }
 
@@ -49,6 +51,7 @@ class FilePersonaCacheStore(
     private val storageFile: File? = null
 ) : PersonaCacheStore {
     private val mutex = Mutex()
+    private val inMemoryCache = mutableListOf<Persona>()
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
@@ -70,20 +73,82 @@ class FilePersonaCacheStore(
             if (current[idx].isRootAnchor) {
                 throw EnclaveError.RootAnchorRestricted
             }
+            val cleanLabel = newLabel.trim()
             val updated = current.toMutableList()
-            updated[idx] = updated[idx].copy(label = newLabel.trim())
+            updated[idx] = updated[idx].copy(label = if (cleanLabel.isEmpty()) updated[idx].label else cleanLabel)
             saveCachedPersonasInternal(updated)
         }
     }
 
+    override suspend fun updatePersonaProfile(
+        didKey: String,
+        newLabel: String,
+        handle: String?,
+        nip05: String?
+    ) = mutex.withLock {
+        val current = loadCachedPersonasInternal()
+        val idx = current.indexOfFirst { it.didKey == didKey }
+        if (idx >= 0) {
+            if (current[idx].isRootAnchor) {
+                throw EnclaveError.RootAnchorRestricted
+            }
+            val existing = current[idx]
+            val cleanLabel = newLabel.trim()
+            val updated = current.toMutableList()
+            updated[idx] = existing.copy(
+                label = if (cleanLabel.isEmpty()) existing.label else cleanLabel,
+                handle = handle,
+                nip05 = nip05
+            )
+            saveCachedPersonasInternal(updated)
+        }
+    }
+
+    override suspend fun upsertManifestPersonas(
+        incoming: List<Persona>,
+        replaceAll: Boolean
+    ): List<Persona> = mutex.withLock {
+        val filteredIncoming = incoming.filter { !it.isRootAnchor && it.index > 0L }
+        val merged = if (replaceAll) {
+            mutableListOf()
+        } else {
+            loadCachedPersonasInternal().filter { !it.isRootAnchor && it.index > 0L }.toMutableList()
+        }
+
+        for (item in filteredIncoming) {
+            val existingIdx = merged.indexOfFirst { it.didKey == item.didKey || it.index == item.index }
+            if (existingIdx >= 0) {
+                val existing = merged[existingIdx]
+                merged[existingIdx] = Persona(
+                    level = item.level,
+                    index = item.index,
+                    didKey = item.didKey,
+                    label = item.label.ifEmpty { existing.label },
+                    handle = item.handle,
+                    nip05 = item.nip05,
+                    isDependentLeaf = item.isDependentLeaf,
+                    nostrPubkeyHex = item.nostrPubkeyHex ?: existing.nostrPubkeyHex,
+                    active = item.active
+                )
+            } else {
+                merged.add(item)
+            }
+        }
+
+        merged.sortBy { it.index }
+        saveCachedPersonasInternal(merged)
+        merged.toList()
+    }
+
     override suspend fun clearCachedPersonas(): Unit = mutex.withLock {
+        inMemoryCache.clear()
         storageFile?.let {
             if (it.exists()) it.delete()
         }
     }
 
     private fun loadCachedPersonasInternal(): List<Persona> {
-        val file = storageFile ?: return emptyList()
+        val file = storageFile ?: return inMemoryCache.toList()
         if (!file.exists()) return emptyList()
         val text = file.readText().trim()
         if (text.isEmpty()) return emptyList()
@@ -116,7 +181,12 @@ class FilePersonaCacheStore(
     }
 
     private fun saveCachedPersonasInternal(personas: List<Persona>) {
-        val file = storageFile ?: return
+        val file = storageFile
+        if (file == null) {
+            inMemoryCache.clear()
+            inMemoryCache.addAll(personas)
+            return
+        }
         file.parentFile?.mkdirs()
         val envelope = PersonaCacheEnvelope(
             cachedPersonas = personas.map { p ->

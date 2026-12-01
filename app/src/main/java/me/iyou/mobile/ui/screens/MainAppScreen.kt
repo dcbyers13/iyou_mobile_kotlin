@@ -44,6 +44,8 @@ fun MainAppScreen(
     var showPassphraseUnlock by remember { mutableStateOf(false) }
     var showCreatePersonaDialog by remember { mutableStateOf(false) }
     var newPersonaLabelInput by remember { mutableStateOf("") }
+    var newPersonaHandleInput by remember { mutableStateOf("") }
+    var newPersonaHandleError by remember { mutableStateOf<String?>(null) }
     var showSocialRecoveryIssue by remember { mutableStateOf(false) }
     var showSocialRecoveryRestore by remember { mutableStateOf(false) }
     var showShardScanner by remember { mutableStateOf(false) }
@@ -78,6 +80,8 @@ fun MainAppScreen(
                     },
                     onCreatePersonaClick = {
                         newPersonaLabelInput = ""
+                        newPersonaHandleInput = ""
+                        newPersonaHandleError = null
                         showCreatePersonaDialog = true
                     },
                     onSettingsClick = { showSettings = true },
@@ -213,6 +217,10 @@ fun MainAppScreen(
                 onOpenSocialRecovery = {
                     showSettings = false
                     showSocialRecoveryIssue = true
+                },
+                onOpenPairDesktop = {
+                    showSettings = false
+                    onIntent(EnclaveIntent.HandleScannedUri("iyouhome://pair?frame_id=sample-frame&x25519=0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20&nonce=0102030405060708090a0b0c&relay=wss%3A%2F%2Frelay.iyou.me&ver=1"))
                 }
             )
         }
@@ -262,13 +270,43 @@ fun MainAppScreen(
                             onValueChange = { newPersonaLabelInput = it },
                             placeholder = { Text("Persona Label (e.g. Work, Alliance)") },
                             singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = colors.accent,
+                                unfocusedBorderColor = colors.border,
+                                focusedTextColor = colors.textPrimary,
+                                unfocusedTextColor = colors.textPrimary
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = newPersonaHandleInput,
+                            onValueChange = {
+                                newPersonaHandleInput = it
+                                newPersonaHandleError = null
+                            },
+                            placeholder = { Text("@handle (optional, 3–30 chars)") },
+                            singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .onKeyEvent { event ->
                                     if (event.key == Key.Enter) {
-                                        showCreatePersonaDialog = false
-                                        onIntent(EnclaveIntent.CreateContextualPersona(newPersonaLabelInput.ifBlank { null }))
-                                        true
+                                        try {
+                                            me.iyou.mobile.core.domain.models.Persona.normalizeHandle(
+                                                newPersonaHandleInput.ifBlank { null }
+                                            )
+                                            showCreatePersonaDialog = false
+                                            onIntent(
+                                                EnclaveIntent.CreateContextualPersona(
+                                                    label = newPersonaLabelInput.ifBlank { null },
+                                                    handle = newPersonaHandleInput.ifBlank { null }
+                                                )
+                                            )
+                                            true
+                                        } catch (e: me.iyou.mobile.core.domain.models.EnclaveError.InvalidHandle) {
+                                            newPersonaHandleError = e.reason
+                                            true
+                                        }
                                     } else false
                                 },
                             colors = OutlinedTextFieldDefaults.colors(
@@ -278,6 +316,10 @@ fun MainAppScreen(
                                 unfocusedTextColor = colors.textPrimary
                             )
                         )
+                        newPersonaHandleError?.let { errMsg ->
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(errMsg, color = RoseRed, fontSize = 11.sp)
+                        }
                         Spacer(modifier = Modifier.height(18.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -293,8 +335,20 @@ fun MainAppScreen(
                             }
                             Button(
                                 onClick = {
-                                    showCreatePersonaDialog = false
-                                    onIntent(EnclaveIntent.CreateContextualPersona(newPersonaLabelInput.ifBlank { null }))
+                                    try {
+                                        me.iyou.mobile.core.domain.models.Persona.normalizeHandle(
+                                            newPersonaHandleInput.ifBlank { null }
+                                        )
+                                        showCreatePersonaDialog = false
+                                        onIntent(
+                                            EnclaveIntent.CreateContextualPersona(
+                                                label = newPersonaLabelInput.ifBlank { null },
+                                                handle = newPersonaHandleInput.ifBlank { null }
+                                            )
+                                        )
+                                    } catch (e: me.iyou.mobile.core.domain.models.EnclaveError.InvalidHandle) {
+                                        newPersonaHandleError = e.reason
+                                    }
                                 },
                                 modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent),

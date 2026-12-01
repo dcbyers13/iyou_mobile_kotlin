@@ -44,11 +44,15 @@ fun SettingsDialog(
     onIntent: (EnclaveIntent) -> Unit,
     onOpenShareIdentityCard: () -> Unit,
     onOpenVaultBackup: () -> Unit,
-    onOpenSocialRecovery: () -> Unit = {}
+    onOpenSocialRecovery: () -> Unit = {},
+    onOpenPairDesktop: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     var editingPersonaKey by remember { mutableStateOf<String?>(null) }
     var editingLabelText by remember { mutableStateOf("") }
+    var editingHandleText by remember { mutableStateOf("") }
+    var editingError by remember { mutableStateOf<String?>(null) }
+    var isStandaloneReminderDismissed by remember { mutableStateOf(false) }
     var showCredentialsDialog by remember { mutableStateOf(false) }
     var showRevokeConfirmDialog by remember { mutableStateOf(false) }
     var showUnpairSheet by remember { mutableStateOf(false) }
@@ -690,23 +694,108 @@ fun SettingsDialog(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Edit Persona Labels
-                Text(
-                    text = "CUSTOMIZE PERSONA LABELS",
-                    color = TextSlate400,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
+                // Edit Persona Display Names & @handles (RFC-006)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "PERSONA DISPLAY NAMES & @HANDLES",
+                        color = colors.textSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                    if (state.isStandaloneUnpaired) {
+                        Surface(
+                            color = WarningYellow.copy(alpha = 0.16f),
+                            shape = CircleShape,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.4f))
+                        ) {
+                            Text(
+                                text = "STANDALONE",
+                                color = WarningYellow,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Gentle Mobile-First Standalone Backup Reminder Pill
+                if (state.isStandaloneUnpaired && !state.hasBackedUpVault && !isStandaloneReminderDismissed) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = WarningYellow.copy(alpha = 0.10f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.45f))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Backup, contentDescription = null, tint = WarningYellow, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Mobile-First Standalone Vault",
+                                        color = colors.textPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { isStandaloneReminderDismissed = true },
+                                    modifier = Modifier.size(22.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Dismiss backup reminder", tint = colors.textSecondary, modifier = Modifier.size(14.dp))
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Export an encrypted .iyoubackup to preserve portability or bootstrap a future iyou_home desktop install, or pair with iyou_home anytime.",
+                                color = colors.textSecondary,
+                                fontSize = 11.sp
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = onOpenVaultBackup,
+                                    colors = ButtonDefaults.buttonColors(containerColor = WarningYellow),
+                                    shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Text("Export .iyoubackup", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenPairDesktop,
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textPrimary),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.5f)),
+                                    shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Text("Pair iyou_home", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(8.dp))
 
                 state.availablePersonas.filter { !it.isRootAnchor }.forEach { p ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+                        colors = CardDefaults.cardColors(containerColor = colors.card),
                         shape = RoundedCornerShape(10.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
                     ) {
                         Row(
                             modifier = Modifier
@@ -716,14 +805,38 @@ fun SettingsDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(p.label, color = TextSlate100, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                Text("Index ${p.index}", color = TextSlate400, fontSize = 10.sp)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(p.label, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    p.handle?.takeIf { it.isNotBlank() }?.let { handle ->
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (handle.startsWith("@")) handle else "@$handle",
+                                            color = colors.accent,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(colors.accent.copy(alpha = 0.14f))
+                                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = buildString {
+                                        append("Level ${p.level} • Index ${p.index}")
+                                        p.nip05?.takeIf { it.isNotBlank() }?.let { append(" • $it") }
+                                    },
+                                    color = colors.textSecondary,
+                                    fontSize = 10.sp
+                                )
                             }
                             TextButton(onClick = {
                                 editingPersonaKey = p.didKey
                                 editingLabelText = p.label
+                                editingHandleText = p.handle.orEmpty()
+                                editingError = null
                             }) {
-                                Text("Edit", color = colors.accent, fontSize = 12.sp)
+                                Text("Edit", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -731,25 +844,134 @@ fun SettingsDialog(
                 }
 
                 if (editingPersonaKey != null) {
+                    val editingPersona = state.availablePersonas.firstOrNull { it.didKey == editingPersonaKey }
+                    val normalizedPreview = remember(editingHandleText) {
+                        val stripped = editingHandleText.trim().removePrefix("@")
+                        if (stripped.isEmpty()) null else "$stripped@iyou.me"
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = editingLabelText,
-                        onValueChange = { editingLabelText = it },
-                        label = { Text("New Label") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Button(
-                        onClick = {
-                            editingPersonaKey?.let { key ->
-                                onIntent(EnclaveIntent.UpdatePersonaLabel(key, editingLabelText))
-                            }
-                            editingPersonaKey = null
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
-                        shape = RoundedCornerShape(8.dp)
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = colors.card),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.accent.copy(alpha = 0.5f))
                     ) {
-                        Text("Save Label")
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(
+                                text = "Edit ${editingPersona?.label ?: "Persona"} (Level ${editingPersona?.level ?: 1})",
+                                color = colors.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = editingLabelText,
+                                onValueChange = {
+                                    editingLabelText = it
+                                    editingError = null
+                                },
+                                label = { Text("Display Name") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = colors.accent,
+                                    unfocusedBorderColor = colors.border,
+                                    focusedTextColor = colors.textPrimary,
+                                    unfocusedTextColor = colors.textPrimary
+                                )
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = editingHandleText,
+                                onValueChange = {
+                                    editingHandleText = it
+                                    editingError = null
+                                },
+                                label = { Text("@handle (optional, 3–30 chars)") },
+                                placeholder = { Text("e.g. alice_dev") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = colors.accent,
+                                    unfocusedBorderColor = colors.border,
+                                    focusedTextColor = colors.textPrimary,
+                                    unfocusedTextColor = colors.textPrimary
+                                )
+                            )
+                            normalizedPreview?.let { nip05Preview ->
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "NIP-05: $nip05Preview",
+                                    color = colors.accent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            if (editingPersona != null && editingPersona.index >= 2L) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Saving queues a signed persona_update delta for iyou_home sync.",
+                                    color = colors.textSecondary,
+                                    fontSize = 10.sp
+                                )
+                            } else if (state.isStandaloneUnpaired) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Saved locally on this standalone vault. Export .iyoubackup or pair iyou_home to preserve.",
+                                    color = colors.textSecondary,
+                                    fontSize = 10.sp
+                                )
+                            }
+                            editingError?.let { errMsg ->
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(errMsg, color = RoseRed, fontSize = 11.sp)
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        editingPersonaKey = null
+                                        editingError = null
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textSecondary),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.border),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text("Cancel")
+                                }
+                                Button(
+                                    onClick = {
+                                        try {
+                                            me.iyou.mobile.core.domain.models.Persona.normalizeHandle(
+                                                editingHandleText.ifBlank { null }
+                                            )
+                                            editingPersonaKey?.let { key ->
+                                                onIntent(
+                                                    EnclaveIntent.UpdatePersonaProfile(
+                                                        didKey = key,
+                                                        newLabel = editingLabelText,
+                                                        handle = editingHandleText.ifBlank { null }
+                                                    )
+                                                )
+                                            }
+                                            editingPersonaKey = null
+                                            editingError = null
+                                        } catch (e: me.iyou.mobile.core.domain.models.EnclaveError.InvalidHandle) {
+                                            editingError = e.reason
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text("Save Profile", color = Color.White)
+                                }
+                            }
+                        }
                     }
                 }
             }

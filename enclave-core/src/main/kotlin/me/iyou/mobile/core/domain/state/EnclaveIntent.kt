@@ -1,6 +1,7 @@
 package me.iyou.mobile.core.domain.state
 
 import me.iyou.mobile.core.crypto.PairedVaultManifest
+import me.iyou.mobile.core.crypto.PairingManifestPersona
 import me.iyou.mobile.core.domain.models.AirlockInvite
 import me.iyou.mobile.core.domain.models.AuthChallenge
 import me.iyou.mobile.core.domain.models.CredentialPresentationRequest
@@ -19,7 +20,10 @@ sealed class EnclaveIntent {
     object CheckInitialization : EnclaveIntent()
     object CreateNewEnclave : EnclaveIntent()
     data class ImportSeedBytes(val bytes: ByteArray) : EnclaveIntent()
-    data class ImportManifest(val manifest: PairedVaultManifest) : EnclaveIntent()
+    data class ImportManifest(
+        val manifest: PairedVaultManifest,
+        val pairedHomeDeviceDid: String? = null
+    ) : EnclaveIntent()
     data class ImportDependentLeaf(val bundle: DependentProvisioningBundle) : EnclaveIntent()
     data class PairDesktop(val payloadUri: String, val pin: String) : EnclaveIntent()
     object DismissPairing : EnclaveIntent()
@@ -32,7 +36,14 @@ sealed class EnclaveIntent {
         val newPassphrase: String?
     ) : EnclaveIntent()
     data class UpdatePersonaLabel(val didKey: String, val newLabel: String) : EnclaveIntent()
-    data class CreateContextualPersona(val label: String? = null) : EnclaveIntent()
+    data class UpdatePersonaProfile(
+        val didKey: String,
+        val newLabel: String,
+        val handle: String? = null
+    ) : EnclaveIntent()
+    data class UpdatePersonaHandle(val didKey: String, val handle: String?) : EnclaveIntent()
+    data class CreateContextualPersona(val label: String? = null, val handle: String? = null) : EnclaveIntent()
+    data class RefreshPersonasFromManifest(val personas: List<PairingManifestPersona>) : EnclaveIntent()
     data class ConfirmAddContact(val proposal: InboundContactProposal) : EnclaveIntent()
     object DismissContactProposal : EnclaveIntent()
     data class ClaimDisclosureCard(val cardJson: String) : EnclaveIntent()

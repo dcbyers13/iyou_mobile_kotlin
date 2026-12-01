@@ -147,7 +147,9 @@ fun VaultDashboardScreen(
                     // Unbacked Vault Banner (Dismissible gentle reminder)
                     if (!state.hasBackedUpVault && !state.isDependentLeaf && !state.isUnbackedBannerDismissed) {
                         UnbackedVaultBanner(
+                            isStandaloneUnpaired = state.isStandaloneUnpaired,
                             onBackupClick = { activeDetailTab = DetailPaneTab.BACKUP },
+                            onPairClick = { activeDetailTab = DetailPaneTab.DESKTOP_PAIRING },
                             onDismiss = { onIntent(EnclaveIntent.DismissUnbackedBanner) }
                         )
                         Spacer(modifier = Modifier.height(14.dp))
@@ -305,6 +307,7 @@ fun VaultDashboardScreen(
                                 onOpenShareCard = { activeDetailTab = DetailPaneTab.SHARE_CARD },
                                 onOpenBackup = { activeDetailTab = DetailPaneTab.BACKUP },
                                 onOpenSocialRecovery = onOpenSocialRecovery,
+                                onOpenPairDesktop = { activeDetailTab = DetailPaneTab.DESKTOP_PAIRING },
                                 onClose = { activeDetailTab = DetailPaneTab.MY_QR }
                             )
                         }
@@ -351,10 +354,12 @@ fun VaultDashboardScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Unbacked Vault Banner
+                // Unbacked Vault / Standalone Mobile-First Reminder Banner
                 if (!state.hasBackedUpVault && !state.isDependentLeaf && !state.isUnbackedBannerDismissed) {
                     UnbackedVaultBanner(
+                        isStandaloneUnpaired = state.isStandaloneUnpaired,
                         onBackupClick = onOpenVaultBackup,
+                        onPairClick = onPairClick,
                         onDismiss = { onIntent(EnclaveIntent.DismissUnbackedBanner) }
                     )
                     Spacer(modifier = Modifier.height(14.dp))
@@ -621,16 +626,21 @@ fun RelayLatencyPill(
 
 @Composable
 fun UnbackedVaultBanner(
+    isStandaloneUnpaired: Boolean = true,
     onBackupClick: () -> Unit,
+    onPairClick: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val colors = LocalEnclaveColors.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .semantics { contentDescription = "Vault Not Backed Up Warning Banner" },
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF422006)),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFD97706)),
-        shape = RoundedCornerShape(12.dp)
+            .semantics { contentDescription = "Vault Backup Reminder Pill" },
+        colors = CardDefaults.cardColors(
+            containerColor = if (colors.isDark) Color(0xFF422006) else WarningYellow.copy(alpha = 0.14f)
+        ),
+        border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.65f)),
+        shape = RoundedCornerShape(14.dp)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -639,31 +649,60 @@ fun UnbackedVaultBanner(
                 verticalAlignment = Alignment.Top
             ) {
                 Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(18.dp))
+                    Icon(
+                        imageVector = if (isStandaloneUnpaired) Icons.Default.Backup else Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = WarningYellow,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Vault Not Backed Up", color = TextSlate100, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isStandaloneUnpaired) "Standalone Vault · Backup Recommended" else "Vault Not Backed Up",
+                        color = colors.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(24.dp).semantics { contentDescription = "Dismiss backup warning" }
+                    modifier = Modifier.size(24.dp).semantics { contentDescription = "Dismiss backup reminder" }
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = null, tint = TextSlate400, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Close, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "This sovereign vault exists only on this device. Back up your vault or link to desktop to prevent permanent identity loss.",
-                color = TextSlate100.copy(alpha = 0.85f),
+                text = if (isStandaloneUnpaired) {
+                    "Export an encrypted .iyoubackup to preserve portability or bootstrap a future iyou_home desktop install, or pair with iyou_home."
+                } else {
+                    "This sovereign vault exists only on this device. Export an encrypted .iyoubackup to prevent permanent identity loss."
+                },
+                color = colors.textSecondary,
                 fontSize = 11.sp
             )
             Spacer(modifier = Modifier.height(10.dp))
-            Button(
-                onClick = onBackupClick,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.height(34.dp).semantics { contentDescription = "Back Up Vault Now" }
-            ) {
-                Text("Back Up Now", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onBackupClick,
+                    colors = ButtonDefaults.buttonColors(containerColor = WarningYellow),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.height(34.dp).semantics { contentDescription = "Export .iyoubackup" }
+                ) {
+                    Text("Export .iyoubackup", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                if (isStandaloneUnpaired) {
+                    OutlinedButton(
+                        onClick = onPairClick,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textPrimary),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow.copy(alpha = 0.55f)),
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp).semantics { contentDescription = "Pair iyou_home" }
+                    ) {
+                        Text("Pair iyou_home", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
     }
@@ -749,9 +788,9 @@ fun InlineMyContactQrPane(
     val contactUri = remember(currentPersona) {
         val encDid = URLEncoder.encode(currentPersona.didKey, StandardCharsets.UTF_8.name())
         val encName = URLEncoder.encode(currentPersona.label, StandardCharsets.UTF_8.name())
-        val encPubkey = currentPersona.nostrPubkeyHex?.let { URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
-        val encHandle = currentPersona.handle?.let { "&handle=" + URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
-        val encNip05 = currentPersona.nip05?.let { "&nip05=" + URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
+        val encPubkey = currentPersona.nostrPubkeyHex?.takeIf { it.isNotBlank() }?.let { URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
+        val encHandle = currentPersona.handle?.takeIf { it.isNotBlank() }?.let { "&handle=" + URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
+        val encNip05 = currentPersona.nip05?.takeIf { it.isNotBlank() }?.let { "&nip05=" + URLEncoder.encode(it, StandardCharsets.UTF_8.name()) } ?: ""
         "iyoucontact://add?did=$encDid&pubkey=$encPubkey&name=$encName$encHandle$encNip05&level=${currentPersona.level}&ver=1"
     }
 
@@ -810,7 +849,7 @@ fun InlineMyContactQrPane(
                 QRCodeView(content = contactUri, sizeDp = 220.dp)
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(currentPersona.label, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                currentPersona.handle?.let { handle ->
+                currentPersona.handle?.takeIf { it.isNotBlank() }?.let { handle ->
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = if (handle.startsWith("@")) handle else "@$handle",
@@ -821,6 +860,14 @@ fun InlineMyContactQrPane(
                             .clip(RoundedCornerShape(6.dp))
                             .background(colors.accent.copy(alpha = 0.15f))
                             .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+                currentPersona.nip05?.takeIf { it.isNotBlank() }?.let { nip05 ->
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = nip05,
+                        color = colors.textSecondary,
+                        fontSize = 11.sp
                     )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
@@ -948,6 +995,7 @@ fun InlineSettingsPane(
     onOpenShareCard: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenSocialRecovery: () -> Unit,
+    onOpenPairDesktop: () -> Unit = {},
     onClose: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -968,7 +1016,8 @@ fun InlineSettingsPane(
             onIntent = onIntent,
             onOpenShareIdentityCard = onOpenShareCard,
             onOpenVaultBackup = onOpenBackup,
-            onOpenSocialRecovery = onOpenSocialRecovery
+            onOpenSocialRecovery = onOpenSocialRecovery,
+            onOpenPairDesktop = onOpenPairDesktop
         )
     }
 }

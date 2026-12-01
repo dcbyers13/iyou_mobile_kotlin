@@ -22,4 +22,5 @@ sealed class EnclaveError(override val message: String) : Exception(message) {
     data class CryptoBridgeFailed(val reason: String) : EnclaveError("Crypto bridge failure: $reason")
     object ZeroizationFailed : EnclaveError("Failed to zeroize volatile memory.")
     data class RelayUnreachable(val reason: String) : EnclaveError("Relay unreachable: $reason")
+    data class InvalidHandle(val reason: String) : EnclaveError("Invalid handle: $reason")
 }

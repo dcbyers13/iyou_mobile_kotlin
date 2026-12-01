@@ -32,6 +32,8 @@ interface EnclavePreferencesStore {
     suspend fun saveSyncAppIconToTheme(enabled: Boolean) {}
     suspend fun isStepUpLockActive(): Boolean = false
     suspend fun saveStepUpLockActive(active: Boolean) {}
+    suspend fun loadPairedHomeDeviceDid(): String? = null
+    suspend fun savePairedHomeDeviceDid(deviceDid: String?) {}
 }
 
 @Serializable
@@ -51,7 +53,9 @@ data class EnclavePreferencesModel(
     @SerialName("sync_app_icon_to_theme")
     val syncAppIconToTheme: Boolean = false,
     @SerialName("is_step_up_lock_active")
-    val isStepUpLockActive: Boolean = false
+    val isStepUpLockActive: Boolean = false,
+    @SerialName("paired_home_device_did")
+    val pairedHomeDeviceDid: String? = null
 )
 
 class InMemoryEnclavePreferencesStore(
@@ -62,7 +66,8 @@ class InMemoryEnclavePreferencesStore(
     private var accentColor: EnclaveAccentColor = EnclaveAccentColor.VIOLET,
     private var backgroundImageFilename: String? = null,
     private var syncAppIconToTheme: Boolean = false,
-    private var stepUpLockActive: Boolean = false
+    private var stepUpLockActive: Boolean = false,
+    private var pairedHomeDeviceDid: String? = null
 ) : EnclavePreferencesStore {
     private val mutex = Mutex()
     private val inMemoryWallpaperBytes = mutableMapOf<String, ByteArray>()
@@ -130,6 +135,12 @@ class InMemoryEnclavePreferencesStore(
 
     override suspend fun saveStepUpLockActive(active: Boolean) = mutex.withLock {
         stepUpLockActive = active
+    }
+
+    override suspend fun loadPairedHomeDeviceDid(): String? = mutex.withLock { pairedHomeDeviceDid }
+
+    override suspend fun savePairedHomeDeviceDid(deviceDid: String?) = mutex.withLock {
+        pairedHomeDeviceDid = deviceDid?.trim()?.takeIf { it.isNotEmpty() }
     }
 }
 
@@ -242,6 +253,16 @@ class FileEnclavePreferencesStore(
     override suspend fun saveStepUpLockActive(active: Boolean) = mutex.withLock {
         val current = loadModel()
         saveModel(current.copy(isStepUpLockActive = active))
+    }
+
+    override suspend fun loadPairedHomeDeviceDid(): String? = mutex.withLock {
+        loadModel().pairedHomeDeviceDid
+    }
+
+    override suspend fun savePairedHomeDeviceDid(deviceDid: String?) = mutex.withLock {
+        val current = loadModel()
+        val normalized = deviceDid?.trim()?.takeIf { it.isNotEmpty() }
+        saveModel(current.copy(pairedHomeDeviceDid = normalized))
     }
 
     private fun loadModel(): EnclavePreferencesModel {

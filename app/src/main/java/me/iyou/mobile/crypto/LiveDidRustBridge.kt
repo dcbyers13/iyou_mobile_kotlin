@@ -202,7 +202,9 @@ class LiveDidRustBridge : DidRustBridge {
                         name = it.name,
                         level = it.level.toLong(),
                         derivationIndex = it.derivationIndex.toLong(),
-                        active = it.active
+                        active = it.active,
+                        handle = it.handle,
+                        nip05 = it.nip05
                     )
                 },
                 contactsJson = ffiManifest.contactsJson,
