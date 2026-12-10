@@ -1230,11 +1230,7 @@ fun SimpleModeCard(
         ) { page ->
             val persona = signablePersonas[page]
             val isSelected = persona.id == state.activePersona.id
-            val tierText = if (persona.level == 1 || persona.index == 1L) {
-                "Main Identity (L1)"
-            } else {
-                "Contextual Profile (L${if (persona.level > 0) persona.level else persona.index})"
-            }
+            val tierText = persona.tierLabel
 
             Card(
                 onClick = {
@@ -1753,8 +1749,8 @@ fun PersonaRowItem(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
                     if (persona.isRootAnchor) {
-                        Spacer(modifier = Modifier.width(6.dp))
                         Surface(
                             color = WarningYellow.copy(alpha = 0.2f),
                             shape = RoundedCornerShape(4.dp)
@@ -1764,6 +1760,19 @@ fun PersonaRowItem(
                                 color = WarningYellow,
                                 fontSize = 9.sp,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else {
+                        Surface(
+                            color = if (isActive) colors.accent.copy(alpha = 0.18f) else colors.well,
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                text = persona.tierLabel,
+                                color = if (isActive) colors.accent else colors.textSecondary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     }

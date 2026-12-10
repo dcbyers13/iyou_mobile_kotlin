@@ -20,7 +20,7 @@ class DefaultSignChallengeUseCase(
 
     override suspend fun execute(challenge: AuthChallenge, persona: Persona): MobileVerifyResponse {
         // 1. Structural domain guard: Level 0 master anchor must never sign routine challenges
-        if (persona.isRootAnchor) {
+        if (persona.isRootAnchor || persona.level <= 0 || persona.index <= 0L) {
             throw EnclaveError.RootAnchorRestricted
         }
 
@@ -40,11 +40,12 @@ class DefaultSignChallengeUseCase(
             idpOrigin = challenge.idpOrigin.toString()
         )
 
-        // 5. POST to IdP /auth/mobile-verify/ and map response
+        // 5. POST to IdP /auth/mobile-verify/ with RFC-007 persona metadata and map response
         return idpClient.verify(
             idpOrigin = challenge.idpOrigin,
             presentation = vp,
-            challenge = challenge.challengeId.toString()
+            challenge = challenge.challengeId.toString(),
+            persona = persona
         )
     }
 }

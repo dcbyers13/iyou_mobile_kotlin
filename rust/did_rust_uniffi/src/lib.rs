@@ -23,6 +23,7 @@ pub const NOSTR_KIND_PAIRING: u64 = 24133;
 pub struct DerivedPersonaFfi {
     pub did_key: String,
     pub public_key_hex: String,
+    pub nostr_pubkey_hex: String,
     pub derivation_index: u32,
     pub level: u32,
 }
@@ -134,6 +135,12 @@ pub fn derive_persona(
     let signing_key = SigningKey::from_bytes(&priv_bytes);
     let public_key_hex = hex::encode(signing_key.verifying_key().to_bytes());
 
+    let (nostr_pubkey_hex, secp_priv_bytes) =
+        did_rust::crypto::derive_nostr_keypair(&seed_arr, derivation_index)
+            .map_err(|_| DidFfiError::DerivationFailed)?;
+    let _secp_priv_bytes = Zeroizing::new(secp_priv_bytes);
+    let nostr_pubkey_hex = nostr_pubkey_hex.to_ascii_lowercase();
+
     let level = match derivation_index {
         0 => 0,
         1 => 1,
@@ -143,6 +150,7 @@ pub fn derive_persona(
     Ok(DerivedPersonaFfi {
         did_key: did,
         public_key_hex,
+        nostr_pubkey_hex,
         derivation_index,
         level,
     })
@@ -2433,6 +2441,35 @@ mod tests {
             split_root_seed_shards(generate_root_seed(), vec!["did:key:one".to_string()]),
             Err(DidFfiError::InvalidPayload)
         );
+    }
+
+    #[test]
+    fn test_derive_persona_returns_genuine_secp256k1_nostr_pubkey_hex() {
+        let seed = vec![0x42u8; 32];
+        let mut seed_arr = [0u8; 32];
+        seed_arr.copy_from_slice(&seed);
+
+        for idx in [0u32, 1, 2, 5] {
+            let persona = derive_persona(seed.clone(), idx).expect("derive_persona must succeed");
+            let (expected_nostr, expected_scalar) =
+                did_rust::crypto::derive_nostr_keypair(&seed_arr, idx)
+                    .expect("derive_nostr_keypair must succeed");
+            let _expected_scalar = Zeroizing::new(expected_scalar);
+
+            assert_eq!(persona.nostr_pubkey_hex, expected_nostr);
+            assert_eq!(persona.nostr_pubkey_hex.len(), 64);
+            assert!(
+                persona
+                    .nostr_pubkey_hex
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+                "nostr_pubkey_hex must be 64-char lowercase hex"
+            );
+            assert_ne!(
+                persona.nostr_pubkey_hex, persona.public_key_hex,
+                "Secp256k1 nostr_pubkey_hex must never equal Ed25519 public_key_hex"
+            );
+        }
     }
 
     #[test]

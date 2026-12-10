@@ -4,18 +4,18 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Peer trust tiers matching `iyou_home`'s `TrustLevel` enum verbatim.
+ * Peer trust tiers matching `iyou_home`'s `TrustLevel` enum and RFC-007 §2 & §7 canonical badges.
  */
 @Serializable
 enum class PeerTrustLevel(val badge: String) {
     @SerialName("Level0")
-    LEVEL0("Inner Circle"),
+    LEVEL0("Inner Circle · 0"),
 
     @SerialName("Level0_5")
-    LEVEL0_5("Trusted Alliance"),
+    LEVEL0_5("Trusted Alliance · 0.5"),
 
     @SerialName("Level1")
-    LEVEL1("Peer")
+    LEVEL1("Peer · 1")
 }
 
 /**

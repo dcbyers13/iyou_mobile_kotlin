@@ -2,6 +2,7 @@ package me.iyou.mobile.core.domain.models
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.util.Locale
 
 /**
  * Project Zero (`iyou_zero`) persona model.
@@ -23,18 +24,47 @@ data class Persona(
     val isDependentLeaf: Boolean = false,
     @SerialName("nostr_pubkey_hex")
     val nostrPubkeyHex: String? = null,
-    val active: Boolean = true
+    val active: Boolean = true,
+    @SerialName("is_system_reserved")
+    val isSystemReserved: Boolean = false
 ) {
     val id: String get() = didKey
 
-    val isRootAnchor: Boolean get() = level == 0 || index == 0L
+    val isRootAnchor: Boolean get() = level == 0 || index == 0L || isSystemReserved
 
-    val isPublicPersona: Boolean get() = level == 1 && index == 1L
+    val isPublicPersona: Boolean get() = level == 1 && index == 1L && !isSystemReserved
+
+    /**
+     * Canonical RFC-007 §2 operational persona tier label.
+     */
+    val tierLabel: String
+        get() = when {
+            isRootAnchor -> "L0 Anchor"
+            level == 1 -> "L1 Primary"
+            level == 2 -> "L2 Alias"
+            level == 3 -> "L3 Accredited Role"
+            level == 4 -> "L4 Commerce"
+            else -> "L$level Alias"
+        }
 
     companion object {
         /** Canonical RFC-006 handle regex: 3 to 30 ASCII letters, digits, underscores, or hyphens. */
         const val HANDLE_PATTERN = "^[a-zA-Z0-9_-]{3,30}$"
         private val handleRegex = Regex(HANDLE_PATTERN)
+
+        /** Canonical RFC-007 Secp256k1 x-only Nostr pubkey regex: 64 lowercase hex characters. */
+        const val NOSTR_PUBKEY_HEX_PATTERN = "^[0-9a-f]{64}$"
+        private val nostrPubkeyHexRegex = Regex(NOSTR_PUBKEY_HEX_PATTERN)
+
+        /**
+         * Normalizes and validates a genuine Secp256k1 x-only Nostr public key hex string (RFC-007 §2.2).
+         * Trims whitespace, lowercases using `Locale.ROOT`, and validates strictly against `^[0-9a-f]{64}$`.
+         * Never derives from Ed25519 `did:key:z6Mk...` bytes; returns `null` when absent or malformed.
+         */
+        fun normalizeNostrPubkeyHex(raw: String?): String? {
+            val normalized = raw?.trim()?.lowercase(Locale.ROOT) ?: return null
+            return normalized.takeIf { nostrPubkeyHexRegex.matches(it) }
+        }
 
         /**
          * Normalizes and validates an RFC-006 persona handle.

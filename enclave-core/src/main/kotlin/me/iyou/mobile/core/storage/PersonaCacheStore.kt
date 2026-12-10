@@ -44,7 +44,9 @@ data class CachedPersonaItem(
     @SerialName("is_dependent_leaf")
     val isDependentLeaf: Boolean = false,
     @SerialName("active")
-    val active: Boolean = true
+    val active: Boolean = true,
+    @SerialName("is_system_reserved")
+    val isSystemReserved: Boolean = false
 )
 
 class FilePersonaCacheStore(
@@ -128,7 +130,8 @@ class FilePersonaCacheStore(
                     nip05 = item.nip05,
                     isDependentLeaf = item.isDependentLeaf,
                     nostrPubkeyHex = item.nostrPubkeyHex ?: existing.nostrPubkeyHex,
-                    active = item.active
+                    active = item.active,
+                    isSystemReserved = item.isSystemReserved || existing.isSystemReserved
                 )
             } else {
                 merged.add(item)
@@ -165,7 +168,8 @@ class FilePersonaCacheStore(
                         nip05 = item.nip05,
                         isDependentLeaf = item.isDependentLeaf,
                         nostrPubkeyHex = item.nostrPubkeyHex,
-                        active = item.active
+                        active = item.active,
+                        isSystemReserved = item.isSystemReserved
                     )
                 }
             } else {
@@ -200,7 +204,8 @@ class FilePersonaCacheStore(
                     didKey = p.didKey,
                     nostrPubkeyHex = p.nostrPubkeyHex,
                     isDependentLeaf = p.isDependentLeaf,
-                    active = p.active
+                    active = p.active,
+                    isSystemReserved = p.isSystemReserved
                 )
             }
         )

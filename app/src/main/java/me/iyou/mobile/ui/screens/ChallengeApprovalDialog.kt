@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import me.iyou.mobile.core.domain.models.AuthChallenge
+import me.iyou.mobile.core.domain.models.MobileVerifyRequest
 import me.iyou.mobile.core.domain.models.Persona
 import me.iyou.mobile.ui.theme.*
 
@@ -24,7 +25,22 @@ fun ChallengeApprovalDialog(
     onApprove: (Persona) -> Unit,
     onReject: () -> Unit
 ) {
-    var selectedPersona by remember { mutableStateOf(activePersona) }
+    val signablePersonas = remember(availablePersonas) {
+        availablePersonas.filter {
+            !it.isRootAnchor &&
+                it.level in MobileVerifyRequest.OPERATIONAL_DERIVATION_LEVELS &&
+                it.index > 0L
+        }
+    }
+    val initialPersona = remember(activePersona, signablePersonas) {
+        if (!activePersona.isRootAnchor && activePersona.level > 0 && activePersona.index > 0L) {
+            activePersona
+        } else {
+            signablePersonas.firstOrNull() ?: activePersona
+        }
+    }
+    var selectedPersona by remember(initialPersona) { mutableStateOf(initialPersona) }
+    val canApprove = !selectedPersona.isRootAnchor && selectedPersona.level > 0 && selectedPersona.index > 0L
     val colors = LocalEnclaveColors.current
 
     Dialog(onDismissRequest = onReject) {
@@ -85,11 +101,20 @@ fun ChallengeApprovalDialog(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                PersonaRowItem(
-                    persona = selectedPersona,
-                    isActive = true,
-                    onSelect = {}
-                )
+                val displayedPersonas = if (signablePersonas.isNotEmpty()) signablePersonas else listOf(selectedPersona)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    displayedPersonas.forEach { persona ->
+                        PersonaRowItem(
+                            persona = persona,
+                            isActive = persona.didKey == selectedPersona.didKey,
+                            onSelect = {
+                                if (!persona.isRootAnchor && persona.level in MobileVerifyRequest.OPERATIONAL_DERIVATION_LEVELS && persona.index > 0L) {
+                                    selectedPersona = persona
+                                }
+                            }
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(20.dp))
 
@@ -108,7 +133,8 @@ fun ChallengeApprovalDialog(
                     }
 
                     Button(
-                        onClick = { onApprove(selectedPersona) },
+                        onClick = { if (canApprove) onApprove(selectedPersona) },
+                        enabled = canApprove,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                         shape = RoundedCornerShape(10.dp)

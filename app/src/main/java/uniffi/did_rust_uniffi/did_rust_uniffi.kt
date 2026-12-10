@@ -771,64 +771,64 @@ internal interface UniffiLib : Library {
                 uniffiCheckApiChecksums(lib)
                 }
         }
-
+        
     }
 
-    fun uniffi_did_rust_uniffi_fn_func_begin_mobile_pairing(`frameId`: RustBuffer.ByValue,`deviceDid`: RustBuffer.ByValue,`deviceName`: RustBuffer.ByValue,`verificationCode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_begin_mobile_pairing(`frameId`: RustBuffer.ByValue,`deviceDid`: RustBuffer.ByValue,`deviceName`: RustBuffer.ByValue,`verificationCode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_build_device_unpair_event(`rootSeed`: RustBuffer.ByValue,`deviceDid`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_build_device_unpair_event(`rootSeed`: RustBuffer.ByValue,`deviceDid`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_build_pairing_relay_event(`frameId`: RustBuffer.ByValue,`mobileX25519PubHex`: RustBuffer.ByValue,`deviceDid`: RustBuffer.ByValue,`deviceName`: RustBuffer.ByValue,`verificationCode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_build_pairing_relay_event(`frameId`: RustBuffer.ByValue,`mobileX25519PubHex`: RustBuffer.ByValue,`deviceDid`: RustBuffer.ByValue,`deviceName`: RustBuffer.ByValue,`verificationCode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_build_session_kill_switch_event(`rootSeed`: RustBuffer.ByValue,`derivationIndices`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_build_session_kill_switch_event(`rootSeed`: RustBuffer.ByValue,`derivationIndices`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_build_sync_delta_relay_event(`rootSeed`: RustBuffer.ByValue,`deviceDerivationIndex`: Int,`targetHomeDid`: RustBuffer.ByValue,`signedDeltaJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_build_sync_delta_relay_event(`rootSeed`: RustBuffer.ByValue,`deviceDerivationIndex`: Int,`targetHomeDid`: RustBuffer.ByValue,`signedDeltaJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_complete_mobile_pairing(`sessionId`: RustBuffer.ByValue,`desktopX25519PubHex`: RustBuffer.ByValue,`desktopNonceHex`: RustBuffer.ByValue,`deviceDid`: RustBuffer.ByValue,`sealedPayload`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_complete_mobile_pairing(`sessionId`: RustBuffer.ByValue,`desktopX25519PubHex`: RustBuffer.ByValue,`desktopNonceHex`: RustBuffer.ByValue,`deviceDid`: RustBuffer.ByValue,`sealedPayload`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_decrypt_pairing_payload(`payloadUri`: RustBuffer.ByValue,`passphraseOrPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_decrypt_pairing_payload(`payloadUri`: RustBuffer.ByValue,`passphraseOrPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_derive_persona(`rootSeed`: RustBuffer.ByValue,`derivationIndex`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_derive_persona(`rootSeed`: RustBuffer.ByValue,`derivationIndex`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_encrypt_pairing_payload(`seed`: RustBuffer.ByValue,`passphraseOrPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_encrypt_pairing_payload(`seed`: RustBuffer.ByValue,`passphraseOrPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_export_vault_backup(`rootSeed`: RustBuffer.ByValue,`personasJson`: RustBuffer.ByValue,`contactsJson`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_export_vault_backup(`rootSeed`: RustBuffer.ByValue,`personasJson`: RustBuffer.ByValue,`contactsJson`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_extract_sealed_envelope_from_relay_event(`eventJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_extract_sealed_envelope_from_relay_event(`eventJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_generate_root_seed(uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_generate_root_seed(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_import_vault_backup(`backupPayload`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_import_vault_backup(`backupPayload`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_parse_airlock_invite(`inviteToken`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_parse_airlock_invite(`inviteToken`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_reconstruct_root_seed_from_shards(`shards`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_reconstruct_root_seed_from_shards(`shards`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_sign_credential_presentation(`rootSeed`: RustBuffer.ByValue,`derivationIndex`: Int,`vcJson`: RustBuffer.ByValue,`challenge`: RustBuffer.ByValue,`audience`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_sign_credential_presentation(`rootSeed`: RustBuffer.ByValue,`derivationIndex`: Int,`vcJson`: RustBuffer.ByValue,`challenge`: RustBuffer.ByValue,`audience`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_sign_disclosure_card(`rootSeed`: RustBuffer.ByValue,`trustTier`: RustBuffer.ByValue,`disclosedIndices`: RustBuffer.ByValue,`recipientDid`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_sign_disclosure_card(`rootSeed`: RustBuffer.ByValue,`trustTier`: RustBuffer.ByValue,`disclosedIndices`: RustBuffer.ByValue,`recipientDid`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_sign_oob_challenge_vp(`rootSeed`: RustBuffer.ByValue,`derivationIndex`: Int,`challengeUuid`: RustBuffer.ByValue,`idpOrigin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_sign_oob_challenge_vp(`rootSeed`: RustBuffer.ByValue,`derivationIndex`: Int,`challengeUuid`: RustBuffer.ByValue,`idpOrigin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_sign_sync_delta(`rootSeed`: RustBuffer.ByValue,`deviceDerivationIndex`: Int,`payloadJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_sign_sync_delta(`rootSeed`: RustBuffer.ByValue,`deviceDerivationIndex`: Int,`payloadJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_split_root_seed_shards(`rootSeed`: RustBuffer.ByValue,`guardianDids`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_split_root_seed_shards(`rootSeed`: RustBuffer.ByValue,`guardianDids`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_unwrap_seed_with_passphrase(`wrappedJson`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_unwrap_seed_with_passphrase(`wrappedJson`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_verify_disclosure_card(`cardJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_verify_disclosure_card(`cardJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_verify_presentation(`vpJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_verify_presentation(`vpJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_did_rust_uniffi_fn_func_wrap_seed_with_passphrase(`seed`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_did_rust_uniffi_fn_func_wrap_seed_with_passphrase(`seed`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun ffi_did_rust_uniffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun ffi_did_rust_uniffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun ffi_did_rust_uniffi_rustbuffer_free(`buf`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rustbuffer_free(`buf`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun ffi_did_rust_uniffi_rustbuffer_reserve(`buf`: RustBuffer.ByValue,`additional`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rustbuffer_reserve(`buf`: RustBuffer.ByValue,`additional`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun ffi_did_rust_uniffi_rust_future_poll_u8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -836,7 +836,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_did_rust_uniffi_rust_future_free_u8(`handle`: Long,
     ): Unit
-    fun ffi_did_rust_uniffi_rust_future_complete_u8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rust_future_complete_u8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun ffi_did_rust_uniffi_rust_future_poll_i8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -844,7 +844,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_did_rust_uniffi_rust_future_free_i8(`handle`: Long,
     ): Unit
-    fun ffi_did_rust_uniffi_rust_future_complete_i8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rust_future_complete_i8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun ffi_did_rust_uniffi_rust_future_poll_u16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -852,7 +852,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_did_rust_uniffi_rust_future_free_u16(`handle`: Long,
     ): Unit
-    fun ffi_did_rust_uniffi_rust_future_complete_u16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rust_future_complete_u16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Short
     fun ffi_did_rust_uniffi_rust_future_poll_i16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -860,7 +860,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_did_rust_uniffi_rust_future_free_i16(`handle`: Long,
     ): Unit
-    fun ffi_did_rust_uniffi_rust_future_complete_i16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rust_future_complete_i16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Short
     fun ffi_did_rust_uniffi_rust_future_poll_u32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -868,7 +868,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_did_rust_uniffi_rust_future_free_u32(`handle`: Long,
     ): Unit
-    fun ffi_did_rust_uniffi_rust_future_complete_u32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rust_future_complete_u32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun ffi_did_rust_uniffi_rust_future_poll_i32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -876,7 +876,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_did_rust_uniffi_rust_future_free_i32(`handle`: Long,
     ): Unit
-    fun ffi_did_rust_uniffi_rust_future_complete_i32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rust_future_complete_i32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun ffi_did_rust_uniffi_rust_future_poll_u64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -884,7 +884,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_did_rust_uniffi_rust_future_free_u64(`handle`: Long,
     ): Unit
-    fun ffi_did_rust_uniffi_rust_future_complete_u64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rust_future_complete_u64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     fun ffi_did_rust_uniffi_rust_future_poll_i64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -892,7 +892,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_did_rust_uniffi_rust_future_free_i64(`handle`: Long,
     ): Unit
-    fun ffi_did_rust_uniffi_rust_future_complete_i64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rust_future_complete_i64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     fun ffi_did_rust_uniffi_rust_future_poll_f32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -900,7 +900,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_did_rust_uniffi_rust_future_free_f32(`handle`: Long,
     ): Unit
-    fun ffi_did_rust_uniffi_rust_future_complete_f32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rust_future_complete_f32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Float
     fun ffi_did_rust_uniffi_rust_future_poll_f64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -908,7 +908,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_did_rust_uniffi_rust_future_free_f64(`handle`: Long,
     ): Unit
-    fun ffi_did_rust_uniffi_rust_future_complete_f64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rust_future_complete_f64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Double
     fun ffi_did_rust_uniffi_rust_future_poll_pointer(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -916,7 +916,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_did_rust_uniffi_rust_future_free_pointer(`handle`: Long,
     ): Unit
-    fun ffi_did_rust_uniffi_rust_future_complete_pointer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rust_future_complete_pointer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
     fun ffi_did_rust_uniffi_rust_future_poll_rust_buffer(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -924,7 +924,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_did_rust_uniffi_rust_future_free_rust_buffer(`handle`: Long,
     ): Unit
-    fun ffi_did_rust_uniffi_rust_future_complete_rust_buffer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rust_future_complete_rust_buffer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun ffi_did_rust_uniffi_rust_future_poll_void(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -932,7 +932,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_did_rust_uniffi_rust_future_free_void(`handle`: Long,
     ): Unit
-    fun ffi_did_rust_uniffi_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_did_rust_uniffi_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_did_rust_uniffi_checksum_func_begin_mobile_pairing(
     ): Short
@@ -984,7 +984,7 @@ internal interface UniffiLib : Library {
     ): Short
     fun ffi_did_rust_uniffi_uniffi_contract_version(
     ): Int
-
+    
 }
 
 private fun uniffiCheckContractApiVersion(lib: UniffiLib) {
@@ -1111,7 +1111,7 @@ inline fun <T : Disposable?, R> T.use(block: (T) -> R) =
         }
     }
 
-/**
+/** 
  * Used to instantiate an interface without an actual pointer, for fakes in tests, mostly.
  *
  * @suppress
@@ -1266,13 +1266,13 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 
 
 data class AirlockInviteFfi (
-    var `rawToken`: kotlin.String,
-    var `sponsorDid`: kotlin.String,
-    var `issuedAtEpoch`: kotlin.Long,
-    var `expiresAtEpoch`: kotlin.Long,
+    var `rawToken`: kotlin.String, 
+    var `sponsorDid`: kotlin.String, 
+    var `issuedAtEpoch`: kotlin.Long, 
+    var `expiresAtEpoch`: kotlin.Long, 
     var `scope`: kotlin.String
 ) {
-
+    
     companion object
 }
 
@@ -1310,12 +1310,13 @@ public object FfiConverterTypeAirlockInviteFfi: FfiConverterRustBuffer<AirlockIn
 
 
 data class DerivedPersonaFfi (
-    var `didKey`: kotlin.String,
-    var `publicKeyHex`: kotlin.String,
-    var `derivationIndex`: kotlin.UInt,
+    var `didKey`: kotlin.String, 
+    var `publicKeyHex`: kotlin.String, 
+    var `nostrPubkeyHex`: kotlin.String, 
+    var `derivationIndex`: kotlin.UInt, 
     var `level`: kotlin.UInt
 ) {
-
+    
     companion object
 }
 
@@ -1327,6 +1328,7 @@ public object FfiConverterTypeDerivedPersonaFfi: FfiConverterRustBuffer<DerivedP
         return DerivedPersonaFfi(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
         )
@@ -1335,6 +1337,7 @@ public object FfiConverterTypeDerivedPersonaFfi: FfiConverterRustBuffer<DerivedP
     override fun allocationSize(value: DerivedPersonaFfi) = (
             FfiConverterString.allocationSize(value.`didKey`) +
             FfiConverterString.allocationSize(value.`publicKeyHex`) +
+            FfiConverterString.allocationSize(value.`nostrPubkeyHex`) +
             FfiConverterUInt.allocationSize(value.`derivationIndex`) +
             FfiConverterUInt.allocationSize(value.`level`)
     )
@@ -1342,6 +1345,7 @@ public object FfiConverterTypeDerivedPersonaFfi: FfiConverterRustBuffer<DerivedP
     override fun write(value: DerivedPersonaFfi, buf: ByteBuffer) {
             FfiConverterString.write(value.`didKey`, buf)
             FfiConverterString.write(value.`publicKeyHex`, buf)
+            FfiConverterString.write(value.`nostrPubkeyHex`, buf)
             FfiConverterUInt.write(value.`derivationIndex`, buf)
             FfiConverterUInt.write(value.`level`, buf)
     }
@@ -1350,11 +1354,11 @@ public object FfiConverterTypeDerivedPersonaFfi: FfiConverterRustBuffer<DerivedP
 
 
 data class MobilePairingSessionFfi (
-    var `sessionId`: kotlin.String,
-    var `mobileX25519PubHex`: kotlin.String,
+    var `sessionId`: kotlin.String, 
+    var `mobileX25519PubHex`: kotlin.String, 
     var `ackUri`: kotlin.String
 ) {
-
+    
     companion object
 }
 
@@ -1386,12 +1390,12 @@ public object FfiConverterTypeMobilePairingSessionFfi: FfiConverterRustBuffer<Mo
 
 
 data class PairedVaultManifestFfi (
-    var `rootSeed`: kotlin.ByteArray,
-    var `personas`: List<PairingManifestPersonaFfi>,
-    var `contactsJson`: List<kotlin.String>,
+    var `rootSeed`: kotlin.ByteArray, 
+    var `personas`: List<PairingManifestPersonaFfi>, 
+    var `contactsJson`: List<kotlin.String>, 
     var `credentialsJson`: List<kotlin.String>
 ) {
-
+    
     companion object
 }
 
@@ -1426,15 +1430,15 @@ public object FfiConverterTypePairedVaultManifestFfi: FfiConverterRustBuffer<Pai
 
 
 data class PairingManifestPersonaFfi (
-    var `profileId`: kotlin.String,
-    var `name`: kotlin.String,
-    var `level`: kotlin.UInt,
-    var `derivationIndex`: kotlin.UInt,
-    var `active`: kotlin.Boolean,
-    var `handle`: kotlin.String?,
+    var `profileId`: kotlin.String, 
+    var `name`: kotlin.String, 
+    var `level`: kotlin.UInt, 
+    var `derivationIndex`: kotlin.UInt, 
+    var `active`: kotlin.Boolean, 
+    var `handle`: kotlin.String?, 
     var `nip05`: kotlin.String?
 ) {
-
+    
     companion object
 }
 
@@ -1478,12 +1482,12 @@ public object FfiConverterTypePairingManifestPersonaFfi: FfiConverterRustBuffer<
 
 
 data class SealedEnvelopeFfi (
-    var `frameId`: kotlin.String,
-    var `deviceDid`: kotlin.String,
-    var `ivB64`: kotlin.String,
+    var `frameId`: kotlin.String, 
+    var `deviceDid`: kotlin.String, 
+    var `ivB64`: kotlin.String, 
     var `ciphertextB64`: kotlin.String
 ) {
-
+    
     companion object
 }
 
@@ -1518,11 +1522,11 @@ public object FfiConverterTypeSealedEnvelopeFfi: FfiConverterRustBuffer<SealedEn
 
 
 data class SignedSyncDeltaFfi (
-    var `deviceDid`: kotlin.String,
-    var `payloadJson`: kotlin.String,
+    var `deviceDid`: kotlin.String, 
+    var `payloadJson`: kotlin.String, 
     var `signatureB58`: kotlin.String
 ) {
-
+    
     companion object
 }
 
@@ -1554,14 +1558,14 @@ public object FfiConverterTypeSignedSyncDeltaFfi: FfiConverterRustBuffer<SignedS
 
 
 data class VerifiedDisclosureCardFfi (
-    var `issuerDid`: kotlin.String,
-    var `trustTier`: kotlin.String,
-    var `disclosedAliases`: List<kotlin.String>,
-    var `recipientDid`: kotlin.String,
-    var `issuedAtEpoch`: kotlin.Long,
+    var `issuerDid`: kotlin.String, 
+    var `trustTier`: kotlin.String, 
+    var `disclosedAliases`: List<kotlin.String>, 
+    var `recipientDid`: kotlin.String, 
+    var `issuedAtEpoch`: kotlin.Long, 
     var `isValid`: kotlin.Boolean
 ) {
-
+    
     companion object
 }
 
@@ -1604,27 +1608,27 @@ public object FfiConverterTypeVerifiedDisclosureCardFfi: FfiConverterRustBuffer<
 
 
 sealed class DidFfiException(message: String): kotlin.Exception(message) {
-
+        
         class InvalidSeedLength(message: String) : DidFfiException(message)
-
+        
         class RootAnchorRestricted(message: String) : DidFfiException(message)
-
+        
         class DerivationFailed(message: String) : DidFfiException(message)
-
+        
         class SigningFailed(message: String) : DidFfiException(message)
-
+        
         class VerificationFailed(message: String) : DidFfiException(message)
-
+        
         class InvalidPayload(message: String) : DidFfiException(message)
-
+        
         class InvalidInviteToken(message: String) : DidFfiException(message)
-
+        
         class DecryptionFailed(message: String) : DidFfiException(message)
-
+        
         class InternalException(message: String) : DidFfiException(message)
-
+        
         class AirGapViolation(message: String) : DidFfiException(message)
-
+        
 
     companion object ErrorHandler : UniffiRustCallStatusErrorHandler<DidFfiException> {
         override fun lift(error_buf: RustBuffer.ByValue): DidFfiException = FfiConverterTypeDidFfiError.lift(error_buf)
@@ -1636,7 +1640,7 @@ sealed class DidFfiException(message: String): kotlin.Exception(message) {
  */
 public object FfiConverterTypeDidFfiError : FfiConverterRustBuffer<DidFfiException> {
     override fun read(buf: ByteBuffer): DidFfiException {
-
+        
             return when(buf.getInt()) {
             1 -> DidFfiException.InvalidSeedLength(FfiConverterString.read(buf))
             2 -> DidFfiException.RootAnchorRestricted(FfiConverterString.read(buf))
@@ -1650,7 +1654,7 @@ public object FfiConverterTypeDidFfiError : FfiConverterRustBuffer<DidFfiExcepti
             10 -> DidFfiException.AirGapViolation(FfiConverterString.read(buf))
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
-
+        
     }
 
     override fun allocationSize(value: DidFfiException): ULong {
@@ -1827,7 +1831,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `buildDeviceUnpairEvent`(`rootSeed`: kotlin.ByteArray, `deviceDid`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
@@ -1837,7 +1841,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `buildPairingRelayEvent`(`frameId`: kotlin.String, `mobileX25519PubHex`: kotlin.String, `deviceDid`: kotlin.String, `deviceName`: kotlin.String, `verificationCode`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
@@ -1847,7 +1851,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `buildSessionKillSwitchEvent`(`rootSeed`: kotlin.ByteArray, `derivationIndices`: List<kotlin.UInt>): kotlin.String {
             return FfiConverterString.lift(
@@ -1857,7 +1861,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `buildSyncDeltaRelayEvent`(`rootSeed`: kotlin.ByteArray, `deviceDerivationIndex`: kotlin.UInt, `targetHomeDid`: kotlin.String, `signedDeltaJson`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
@@ -1867,7 +1871,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `completeMobilePairing`(`sessionId`: kotlin.String, `desktopX25519PubHex`: kotlin.String, `desktopNonceHex`: kotlin.String, `deviceDid`: kotlin.String, `sealedPayload`: kotlin.String): PairedVaultManifestFfi {
             return FfiConverterTypePairedVaultManifestFfi.lift(
@@ -1877,7 +1881,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `decryptPairingPayload`(`payloadUri`: kotlin.String, `passphraseOrPin`: kotlin.String): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
@@ -1887,7 +1891,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `derivePersona`(`rootSeed`: kotlin.ByteArray, `derivationIndex`: kotlin.UInt): DerivedPersonaFfi {
             return FfiConverterTypeDerivedPersonaFfi.lift(
@@ -1897,7 +1901,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `encryptPairingPayload`(`seed`: kotlin.ByteArray, `passphraseOrPin`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
@@ -1907,7 +1911,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `exportVaultBackup`(`rootSeed`: kotlin.ByteArray, `personasJson`: kotlin.String, `contactsJson`: kotlin.String, `passphrase`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
@@ -1917,7 +1921,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `extractSealedEnvelopeFromRelayEvent`(`eventJson`: kotlin.String): SealedEnvelopeFfi {
             return FfiConverterTypeSealedEnvelopeFfi.lift(
@@ -1927,7 +1931,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
  fun `generateRootSeed`(): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     uniffiRustCall() { _status ->
@@ -1936,7 +1940,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `importVaultBackup`(`backupPayload`: kotlin.String, `passphrase`: kotlin.String): PairedVaultManifestFfi {
             return FfiConverterTypePairedVaultManifestFfi.lift(
@@ -1946,7 +1950,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `parseAirlockInvite`(`inviteToken`: kotlin.String): AirlockInviteFfi {
             return FfiConverterTypeAirlockInviteFfi.lift(
@@ -1956,7 +1960,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `reconstructRootSeedFromShards`(`shards`: List<kotlin.String>): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
@@ -1966,7 +1970,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `signCredentialPresentation`(`rootSeed`: kotlin.ByteArray, `derivationIndex`: kotlin.UInt, `vcJson`: kotlin.String, `challenge`: kotlin.String, `audience`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
@@ -1976,7 +1980,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `signDisclosureCard`(`rootSeed`: kotlin.ByteArray, `trustTier`: kotlin.String, `disclosedIndices`: List<kotlin.UInt>, `recipientDid`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
@@ -1986,7 +1990,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `signOobChallengeVp`(`rootSeed`: kotlin.ByteArray, `derivationIndex`: kotlin.UInt, `challengeUuid`: kotlin.String, `idpOrigin`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
@@ -1996,7 +2000,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `signSyncDelta`(`rootSeed`: kotlin.ByteArray, `deviceDerivationIndex`: kotlin.UInt, `payloadJson`: kotlin.String): SignedSyncDeltaFfi {
             return FfiConverterTypeSignedSyncDeltaFfi.lift(
@@ -2006,7 +2010,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `splitRootSeedShards`(`rootSeed`: kotlin.ByteArray, `guardianDids`: List<kotlin.String>): List<kotlin.String> {
             return FfiConverterSequenceString.lift(
@@ -2016,7 +2020,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `unwrapSeedWithPassphrase`(`wrappedJson`: kotlin.String, `passphrase`: kotlin.String): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
@@ -2026,7 +2030,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `verifyDisclosureCard`(`cardJson`: kotlin.String): VerifiedDisclosureCardFfi {
             return FfiConverterTypeVerifiedDisclosureCardFfi.lift(
@@ -2036,7 +2040,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `verifyPresentation`(`vpJson`: kotlin.String): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -2046,7 +2050,7 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
     @Throws(DidFfiException::class) fun `wrapSeedWithPassphrase`(`seed`: kotlin.ByteArray, `passphrase`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
@@ -2056,6 +2060,6 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
 }
     )
     }
-
+    
 
 

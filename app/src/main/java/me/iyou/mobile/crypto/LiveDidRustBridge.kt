@@ -35,15 +35,19 @@ class LiveDidRustBridge : DidRustBridge {
         val seedBytes = rootSeed.copyBytes()
         return try {
             val ffiPersona = uniffi.did_rust_uniffi.derivePersona(seedBytes, index.toUInt())
+            val personaLevel = ffiPersona.level.toInt()
+            val personaIndex = ffiPersona.derivationIndex.toLong()
             Persona(
-                level = ffiPersona.level.toInt(),
-                index = ffiPersona.derivationIndex.toLong(),
+                level = personaLevel,
+                index = personaIndex,
                 didKey = ffiPersona.didKey,
-                label = when (ffiPersona.level.toInt()) {
+                label = when (personaLevel) {
                     0 -> "Root Anchor (L0)"
                     1 -> "Public Persona (L1)"
-                    else -> "Contextual Persona (L${ffiPersona.derivationIndex})"
-                }
+                    else -> "Contextual Persona (L$personaIndex)"
+                },
+                nostrPubkeyHex = Persona.normalizeNostrPubkeyHex(ffiPersona.nostrPubkeyHex),
+                isSystemReserved = personaLevel == 0 || personaIndex == 0L
             )
         } catch (e: DidFfiException.RootAnchorRestricted) {
             throw EnclaveError.RootAnchorRestricted
