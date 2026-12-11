@@ -15,6 +15,7 @@ import androidx.compose.ui.window.Dialog
 import me.iyou.mobile.core.domain.models.AuthChallenge
 import me.iyou.mobile.core.domain.models.MobileVerifyRequest
 import me.iyou.mobile.core.domain.models.Persona
+import me.iyou.mobile.core.domain.state.EnclaveStatus
 import me.iyou.mobile.ui.theme.*
 
 @Composable
@@ -23,7 +24,8 @@ fun ChallengeApprovalDialog(
     activePersona: Persona,
     availablePersonas: List<Persona>,
     onApprove: (Persona) -> Unit,
-    onReject: () -> Unit
+    onReject: () -> Unit,
+    status: EnclaveStatus = EnclaveStatus.Unlocked(null)
 ) {
     val signablePersonas = remember(availablePersonas) {
         availablePersonas.filter {
@@ -42,6 +44,58 @@ fun ChallengeApprovalDialog(
     var selectedPersona by remember(initialPersona) { mutableStateOf(initialPersona) }
     val canApprove = !selectedPersona.isRootAnchor && selectedPersona.level > 0 && selectedPersona.index > 0L
     val colors = LocalEnclaveColors.current
+
+    // Empty-keystore guard: never offer signing before a vault exists. The
+    // request itself stays stashed in `pendingPostOnboardingDeepLink` and
+    // reopens this dialog automatically once onboarding completes.
+    if (status is EnclaveStatus.Uninitialized) {
+        Dialog(onDismissRequest = onReject) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = colors.card),
+                shape = RoundedCornerShape(20.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        text = "Out-of-Band Auth Request",
+                        color = colors.textPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = "Set Up Pocket Enclave First",
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text(
+                        text = "Finish setting up your Pocket Enclave, then return to approve this sign-in request for ${challenge.idpOrigin}.",
+                        color = colors.textSecondary,
+                        fontSize = 13.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    Button(
+                        onClick = onReject,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Set Up Pocket Enclave First")
+                    }
+                }
+            }
+        }
+        return
+    }
 
     Dialog(onDismissRequest = onReject) {
         Card(

@@ -14,6 +14,54 @@ import me.iyou.mobile.core.router.DependentProvisioningBundle
 import me.iyou.mobile.core.router.InboundContactProposal
 
 /**
+ * An inbound deep link that arrived before a vault existed (`EnclaveStatus.Uninitialized`).
+ *
+ * The parsed payload is stashed verbatim instead of opening its dialog on an empty
+ * keystore, then re-dispatched immediately once onboarding establishes a vault
+ * (greenfield creation, manifest pairing, `.iyoubackup` restore, or social recovery).
+ */
+sealed class DeepLinkAction {
+    /** Contextual welcome-wizard banner copy shown on the onboarding screen. */
+    abstract val bannerText: String
+
+    /** `iyouauth://sign?ch=<uuid>&url=<idp_origin>` out-of-band sign-in request. */
+    data class AuthChallengeAction(val challenge: AuthChallenge) : DeepLinkAction() {
+        override val bannerText: String
+            get() = "Set up your Pocket Enclave to finish signing in to " +
+                (challenge.idpOrigin.host?.takeIf { it.isNotEmpty() } ?: challenge.idpOrigin.toString())
+    }
+
+    /** `iyoucontact://add?...` one-tap public contact proposal. */
+    data class ContactAddAction(val proposal: InboundContactProposal) : DeepLinkAction() {
+        override val bannerText: String
+            get() = "Set up your Pocket Enclave to finish adding ${proposal.name} as a contact"
+    }
+
+    /** `iyoucred://import?vc=...` portable verifiable credential import. */
+    data class CredentialImportAction(val proposal: CredentialImportProposal) : DeepLinkAction() {
+        override val bannerText: String
+            get() = "Set up your Pocket Enclave to finish importing your credential"
+    }
+
+    /** `iyoucred://present?challenge=...&callback=...` selective presentation request. */
+    data class CredentialPresentAction(val request: CredentialPresentationRequest) : DeepLinkAction() {
+        override val bannerText: String
+            get() {
+                val host = try {
+                    java.net.URI.create(request.callbackUrl).host
+                } catch (_: Exception) {
+                    null
+                }
+                return if (!host.isNullOrEmpty()) {
+                    "Set up your Pocket Enclave to finish presenting your credential to $host"
+                } else {
+                    "Set up your Pocket Enclave to finish presenting your credential"
+                }
+            }
+    }
+}
+
+/**
  * Platform-agnostic Enclave View State (1:1 Swift parity).
  */
 data class EnclaveViewState(
@@ -27,6 +75,8 @@ data class EnclaveViewState(
     ),
     val availablePersonas: List<Persona> = emptyList(),
     val pendingChallenge: AuthChallenge? = null,
+    // Inbound deep link stashed while Uninitialized; auto-resumed after onboarding.
+    val pendingPostOnboardingDeepLink: DeepLinkAction? = null,
     val pendingInvite: AirlockInvite? = null,
     val pendingPairingUri: String? = null,
     val relayStatus: RelayStatus = RelayStatus.Offline("Unchecked"),

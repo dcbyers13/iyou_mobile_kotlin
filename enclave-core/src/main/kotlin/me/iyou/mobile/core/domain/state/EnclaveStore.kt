@@ -530,9 +530,21 @@ class EnclaveStore(
             }
             is EnclaveIntent.HandleScannedUri -> {
                 try {
+                    // No vault yet: stash sign/contact/credential deep links instead of
+                    // opening their dialogs on an empty keystore; they auto-resume
+                    // immediately after onboarding establishes a vault.
+                    val stashForOnboarding = isUninitializedForDeepLink()
                     when (val route = deepLinkRouter.parse(intent.uriString)) {
                         is ParsedRoute.AuthChallengeRoute -> {
-                            _state.value = _state.value.copy(pendingChallenge = route.challenge, error = null)
+                            if (stashForOnboarding) {
+                                _state.value = _state.value.copy(
+                                    pendingPostOnboardingDeepLink = DeepLinkAction.AuthChallengeAction(route.challenge),
+                                    pendingChallenge = null,
+                                    error = null
+                                )
+                            } else {
+                                _state.value = _state.value.copy(pendingChallenge = route.challenge, error = null)
+                            }
                         }
                         is ParsedRoute.AirlockInviteRoute -> {
                             _state.value = _state.value.copy(pendingInvite = route.invite, error = null)
@@ -559,11 +571,19 @@ class EnclaveStore(
                             )
                         }
                         is ParsedRoute.ContactAddRoute -> {
-                            _state.value = _state.value.copy(
-                                pendingContactProposal = route.proposal,
-                                statusMessage = "Public Contact QR Scanned",
-                                error = null
-                            )
+                            if (stashForOnboarding) {
+                                _state.value = _state.value.copy(
+                                    pendingPostOnboardingDeepLink = DeepLinkAction.ContactAddAction(route.proposal),
+                                    pendingContactProposal = null,
+                                    error = null
+                                )
+                            } else {
+                                _state.value = _state.value.copy(
+                                    pendingContactProposal = route.proposal,
+                                    statusMessage = "Public Contact QR Scanned",
+                                    error = null
+                                )
+                            }
                         }
                         is ParsedRoute.DisclosureCardRoute -> {
                             _state.value = _state.value.copy(
@@ -576,18 +596,34 @@ class EnclaveStore(
                             importDependentLeafInternal(route.bundle)
                         }
                         is ParsedRoute.CredentialImportRoute -> {
-                            _state.value = _state.value.copy(
-                                pendingCredentialImport = route.proposal,
-                                statusMessage = "Verifiable Credential Import Scanned",
-                                error = null
-                            )
+                            if (stashForOnboarding) {
+                                _state.value = _state.value.copy(
+                                    pendingPostOnboardingDeepLink = DeepLinkAction.CredentialImportAction(route.proposal),
+                                    pendingCredentialImport = null,
+                                    error = null
+                                )
+                            } else {
+                                _state.value = _state.value.copy(
+                                    pendingCredentialImport = route.proposal,
+                                    statusMessage = "Verifiable Credential Import Scanned",
+                                    error = null
+                                )
+                            }
                         }
                         is ParsedRoute.CredentialPresentRoute -> {
-                            _state.value = _state.value.copy(
-                                pendingCredentialPresentation = route.request,
-                                statusMessage = "Presentation Request Scanned",
-                                error = null
-                            )
+                            if (stashForOnboarding) {
+                                _state.value = _state.value.copy(
+                                    pendingPostOnboardingDeepLink = DeepLinkAction.CredentialPresentAction(route.request),
+                                    pendingCredentialPresentation = null,
+                                    error = null
+                                )
+                            } else {
+                                _state.value = _state.value.copy(
+                                    pendingCredentialPresentation = route.request,
+                                    statusMessage = "Presentation Request Scanned",
+                                    error = null
+                                )
+                            }
                         }
                         is ParsedRoute.UnrecognizedRoute -> {
                             _state.value = _state.value.copy(
@@ -602,7 +638,16 @@ class EnclaveStore(
                 }
             }
             is EnclaveIntent.ApproveChallenge -> {
-                try {
+                if (isUninitializedForDeepLink()) {
+                    // Never sign with an empty keystore: stash the request so it
+                    // auto-resumes (as a fresh approval prompt) after onboarding.
+                    _state.value = _state.value.copy(
+                        pendingPostOnboardingDeepLink = DeepLinkAction.AuthChallengeAction(intent.challenge),
+                        pendingChallenge = null,
+                        statusMessage = "Set Up Pocket Enclave First",
+                        error = null
+                    )
+                } else try {
                     val response = signChallengeUseCase.execute(intent.challenge, intent.persona)
                     if (response.solved) {
                         _state.value = _state.value.copy(
@@ -844,6 +889,56 @@ class EnclaveStore(
         }
     }
 
+    /**
+     * True when no vault exists yet: explicitly [EnclaveStatus.Uninitialized], or still
+     * [EnclaveStatus.Booting] (deep link landed before cold boot) with no seed stored.
+     */
+    private suspend fun isUninitializedForDeepLink(): Boolean {
+        if (_state.value.status is EnclaveStatus.Uninitialized) return true
+        if (_state.value.status !is EnclaveStatus.Booting) return false
+        return try {
+            !seedStore.hasStoredSeed()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Re-dispatch a deep link stashed during onboarding now that a vault exists.
+     * Called at the end of every vault-establishing path (greenfield creation,
+     * seed/manifest import, desktop pairing, dependent provisioning) so the
+     * stashed payload opens its normal dialog exactly once. No-op when empty.
+     */
+    private fun resumePendingPostOnboardingDeepLinkInternal() {
+        val action = _state.value.pendingPostOnboardingDeepLink ?: return
+        _state.value = when (action) {
+            is DeepLinkAction.AuthChallengeAction -> _state.value.copy(
+                pendingPostOnboardingDeepLink = null,
+                pendingChallenge = action.challenge,
+                statusMessage = "Resumed sign-in request after Pocket Enclave setup",
+                error = null
+            )
+            is DeepLinkAction.ContactAddAction -> _state.value.copy(
+                pendingPostOnboardingDeepLink = null,
+                pendingContactProposal = action.proposal,
+                statusMessage = "Resumed contact request after Pocket Enclave setup",
+                error = null
+            )
+            is DeepLinkAction.CredentialImportAction -> _state.value.copy(
+                pendingPostOnboardingDeepLink = null,
+                pendingCredentialImport = action.proposal,
+                statusMessage = "Resumed credential import after Pocket Enclave setup",
+                error = null
+            )
+            is DeepLinkAction.CredentialPresentAction -> _state.value.copy(
+                pendingPostOnboardingDeepLink = null,
+                pendingCredentialPresentation = action.request,
+                statusMessage = "Resumed presentation request after Pocket Enclave setup",
+                error = null
+            )
+        }
+    }
+
     private suspend fun bootstrap() {
         val hasSeed = seedStore.hasStoredSeed()
         val endpoints = preferencesStore.getRelayEndpoints()
@@ -862,9 +957,31 @@ class EnclaveStore(
         val hasConfiguredPin = mode.requiresPassphrase || hasWrapped
         sessionManager.setStepUpLockActive(isStepUpActive)
 
-        if (!hasSeed && !_state.value.isDependentLeaf) {
+        // Cold-boot invariant: no root seed in the keystore means Uninitialized,
+        // unless a delegated dependent leaf was provisioned without one (its
+        // cached persona restores the Locked posture below, per spec §4.2).
+        val hasDependentLeafCache = if (hasSeed) {
+            _state.value.isDependentLeaf
+        } else {
+            _state.value.isDependentLeaf ||
+                try {
+                    personaCacheStore.loadCachedPersonas().any { it.isDependentLeaf }
+                } catch (_: Exception) {
+                    false
+                }
+        }
+
+        if (!hasSeed && !hasDependentLeafCache) {
             _state.value = _state.value.copy(
                 status = EnclaveStatus.Uninitialized,
+                // Dialog-bound pendings must not surface on an empty keystore; a
+                // deep link stashed pre-bootstrap survives via pendingPostOnboardingDeepLink.
+                pendingChallenge = null,
+                pendingInvite = null,
+                pendingContactProposal = null,
+                pendingDisclosureCard = null,
+                pendingCredentialImport = null,
+                pendingCredentialPresentation = null,
                 unlockMode = mode,
                 isSimpleMode = simple,
                 hasCompletedGraceWindowSetup = hasCompletedGraceSetup,
@@ -964,6 +1081,9 @@ class EnclaveStore(
             statusMessage = "Enclave Initialized Successfully",
             error = null
         )
+        // Greenfield creation, `.iyoubackup`/social-recovery seed import, and
+        // desktop pairing all funnel through here: resume any stashed deep link.
+        resumePendingPostOnboardingDeepLinkInternal()
     }
 
     private suspend fun updatePersonaProfileInternal(
@@ -1174,6 +1294,8 @@ class EnclaveStore(
             statusMessage = "Paired Vault Manifest V2 Hydrated",
             error = null
         )
+        // `PairingManifestV2` pairing and `.iyoubackup` restore land here.
+        resumePendingPostOnboardingDeepLinkInternal()
     }
 
     private suspend fun importDependentLeafInternal(bundle: DependentProvisioningBundle) {
@@ -1199,6 +1321,7 @@ class EnclaveStore(
             statusMessage = "Dependent Leaf Provisioned: ${bundle.petname}",
             error = null
         )
+        resumePendingPostOnboardingDeepLinkInternal()
     }
 
     private suspend fun loadPersonasInternal(seed: SecureSeedBuffer) {
@@ -1371,9 +1494,19 @@ class EnclaveStore(
         try { preferencesStore.saveStepUpLockActive(false) } catch (_: Exception) {}
         try { preferencesStore.savePairedHomeDeviceDid(null) } catch (_: Exception) {}
 
-        // 5. Reset internal state back to uninitialized onboarding state
+        // 5. Reset internal state back to uninitialized onboarding state.
+        // No seed remains in the keystore, so every dialog-bound pending (and any
+        // deep link stashed for post-onboarding resume) is dropped with the wipe.
         _state.value = _state.value.copy(
             status = EnclaveStatus.Uninitialized,
+            pendingChallenge = null,
+            pendingPostOnboardingDeepLink = null,
+            pendingInvite = null,
+            pendingPairingUri = null,
+            pendingContactProposal = null,
+            pendingDisclosureCard = null,
+            pendingCredentialImport = null,
+            pendingCredentialPresentation = null,
             availablePersonas = emptyList(),
             activePersona = Persona(
                 level = 1,

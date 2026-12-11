@@ -65,7 +65,8 @@ fun MainAppScreen(
                 OnboardingScreen(
                     onInitialize = { onIntent(EnclaveIntent.CreateNewEnclave) },
                     onLinkDesktop = { showScanner = true },
-                    onRecoverViaInnerCircle = { showSocialRecoveryRestore = true }
+                    onRecoverViaInnerCircle = { showSocialRecoveryRestore = true },
+                    pendingPostOnboardingDeepLink = state.pendingPostOnboardingDeepLink
                 )
             }
             else -> {
@@ -407,7 +408,8 @@ fun MainAppScreen(
                 activePersona = state.activePersona,
                 availablePersonas = state.availablePersonas,
                 onApprove = { persona -> onIntent(EnclaveIntent.ApproveChallenge(challenge, persona)) },
-                onReject = { onIntent(EnclaveIntent.RejectChallenge) }
+                onReject = { onIntent(EnclaveIntent.RejectChallenge) },
+                status = state.status
             )
         }
 

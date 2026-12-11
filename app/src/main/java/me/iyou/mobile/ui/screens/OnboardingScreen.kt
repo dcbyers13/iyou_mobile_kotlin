@@ -18,13 +18,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import me.iyou.mobile.core.domain.state.DeepLinkAction
 import me.iyou.mobile.ui.theme.*
 
 @Composable
 fun OnboardingScreen(
     onInitialize: () -> Unit,
     onLinkDesktop: () -> Unit,
-    onRecoverViaInnerCircle: () -> Unit = {}
+    onRecoverViaInnerCircle: () -> Unit = {},
+    pendingPostOnboardingDeepLink: DeepLinkAction? = null
 ) {
     val colors = LocalEnclaveColors.current
 
@@ -36,6 +38,28 @@ fun OnboardingScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        // Contextual welcome-wizard banner: an inbound deep link (e.g.
+        // `iyouauth://sign`) arrived before a vault existed and is stashed
+        // for auto-resume once setup below completes.
+        pendingPostOnboardingDeepLink?.let { action ->
+            Surface(
+                color = colors.accent.copy(alpha = 0.15f),
+                shape = RoundedCornerShape(14.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, colors.accent.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = action.bannerText,
+                    color = colors.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+
         Box(
             modifier = Modifier
                 .size(72.dp)
