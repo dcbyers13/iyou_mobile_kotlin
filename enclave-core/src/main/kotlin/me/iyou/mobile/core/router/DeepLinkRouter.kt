@@ -193,7 +193,9 @@ class DeepLinkRouter {
 
             val chString = queryParams["ch"] ?: throw EnclaveError.InvalidChallengeUri("Missing or malformed 'ch' UUID parameter")
             val challengeUuid = try {
-                UUID.fromString(chString)
+                // `iyou_idp` compares the challenge as a verbatim lowercase UUID string,
+                // so normalize inbound casing/whitespace before it is stored or signed.
+                UUID.fromString(chString.trim().lowercase())
             } catch (e: Exception) {
                 throw EnclaveError.InvalidChallengeUri("Missing or malformed 'ch' UUID parameter")
             }

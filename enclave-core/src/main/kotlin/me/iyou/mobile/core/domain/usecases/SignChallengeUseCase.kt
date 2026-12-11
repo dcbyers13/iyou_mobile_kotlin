@@ -32,11 +32,15 @@ class DefaultSignChallengeUseCase(
         // 3. Obtain unlocked root seed from memory session manager
         val seed = sessionManager.getUnlockedSeed()
 
+        // `ch` must reach the VP and `/auth/mobile-verify/` exactly as the IdP issued it:
+        // a lowercase UUID string. Normalize explicitly regardless of inbound casing.
+        val normalizedChallenge = challenge.challengeIdString.trim().lowercase()
+
         // 4. Construct Verifiable Presentation via UniFFI bridge
         val vp = cryptoBridge.signPresentation(
             seed = seed,
             persona = persona,
-            challenge = challenge.challengeId.toString(),
+            challenge = normalizedChallenge,
             idpOrigin = challenge.idpOrigin.toString()
         )
 
@@ -44,7 +48,7 @@ class DefaultSignChallengeUseCase(
         return idpClient.verify(
             idpOrigin = challenge.idpOrigin,
             presentation = vp,
-            challenge = challenge.challengeId.toString(),
+            challenge = normalizedChallenge,
             persona = persona
         )
     }

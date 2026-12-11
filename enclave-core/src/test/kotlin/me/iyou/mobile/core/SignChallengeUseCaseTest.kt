@@ -184,6 +184,35 @@ class SignChallengeUseCaseTest {
     }
 
     @Test
+    fun testUppercaseChallengeIsNormalizedToLowercaseForPresentationAndVerify() = runBlocking {
+        val mockClient = MockIdpVerifyClient(MockIdpVerifyClient.ResponseMode.SUCCESS)
+        val (useCase, _, _) = setupUseCase(mockClient)
+        val publicPersona = Persona(
+            level = 1,
+            index = 1,
+            didKey = "did:key:z6MkPublicPersona",
+            label = "Public Persona",
+            nostrPubkeyHex = validSecp256k1HexLower
+        )
+        // Build via the primary (string) constructor so casing/whitespace reach the
+        // use case un-normalized, as they could from a persisted/hand-built challenge.
+        val challenge = AuthChallenge(
+            challengeIdString = "  A1B2C3D4-E5F6-4789-ABCD-EF0123456789  ",
+            idpOriginString = "https://idp.iyou.me"
+        )
+        val expectedLowercase = "a1b2c3d4-e5f6-4789-abcd-ef0123456789"
+
+        val response = useCase.execute(challenge, publicPersona)
+
+        assertTrue(response.solved)
+        // POSTed to `/auth/mobile-verify/`:
+        assertEquals(expectedLowercase, mockClient.lastChallenge)
+        // Embedded in the W3C Verifiable Presentation and its proof:
+        assertEquals(expectedLowercase, mockClient.lastPresentation?.challenge)
+        assertEquals(expectedLowercase, mockClient.lastPresentation?.proof?.challenge)
+    }
+
+    @Test
     fun testExpiredChallengeRejection() = runBlocking {
         val (useCase, _, _) = setupUseCase()
         val publicPersona = Persona(level = 1, index = 1, didKey = "did:key:z6MkPublicPersona", label = "Public Persona")

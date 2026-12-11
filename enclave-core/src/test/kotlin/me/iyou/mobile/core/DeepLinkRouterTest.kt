@@ -35,6 +35,22 @@ class DeepLinkRouterTest {
     }
 
     @Test
+    fun testUppercaseChallengeUuidIsNormalizedToLowercase() {
+        val expectedLowercase = "a1b2c3d4-e5f6-4789-abcd-ef0123456789"
+        // Uppercase `ch` (plus surrounding whitespace, %20-encoded) must be preserved
+        // only as its trimmed lowercase canonical form: `iyou_idp` compares verbatim.
+        val uriString = "iyouauth://sign?ch=%20A1B2C3D4-E5F6-4789-ABCD-EF0123456789%20&url=https://idp.iyou.me"
+
+        val route = router.parse(uriString)
+        assertTrue(route is ParsedRoute.AuthChallengeRoute)
+
+        val challenge = route.challenge
+        assertEquals(expectedLowercase, challenge.challengeIdString)
+        assertEquals(expectedLowercase, challenge.challengeId.toString())
+        assertEquals(UUID.fromString(expectedLowercase), challenge.challengeId)
+    }
+
+    @Test
     fun testMissingChallengeUuid() {
         val uriString = "iyouauth://sign?ch=not-a-uuid&url=https://idp.iyou.me"
         assertFailsWith<EnclaveError.InvalidChallengeUri> {
