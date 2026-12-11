@@ -58,7 +58,7 @@ class EnclaveSessionManagerTest {
     }
 
     @Test
-    fun testBackgroundPurgeZeroization() = runBlocking {
+    fun testBackgroundPurgeRetainsSeedWithinGraceWindow() = runBlocking {
         val manager = EnclaveSessionManager(GraceWindowDuration.FIFTEEN_MINUTES)
         val seedStore = InMemorySeedStore()
         val dummyBytes = ByteArray(32) { 0x77.toByte() }
@@ -67,13 +67,52 @@ class EnclaveSessionManagerTest {
 
         assertTrue(manager.isUnlocked())
 
-        // App goes to background
-        manager.purgeOnBackground()
+        // App goes to background inside the unexpired 15m window: session retained.
+        assertTrue(manager.purgeOnBackground())
 
+        assertTrue(manager.isUnlocked())
+        assertTrue(buffer.isValid)
+        assertTrue(manager.getUnlockedSeed().isValid)
+
+        // The original unlock timestamp is kept: expiry still fires at window end.
+        val expiredAt = System.currentTimeMillis() + 901_000L
+        assertFalse(manager.purgeOnBackground(expiredAt))
+        assertFalse(buffer.isValid)
+        assertFailsWith<EnclaveError.SessionLocked> {
+            manager.getUnlockedSeed()
+        }
+    }
+
+    @Test
+    fun testBackgroundPurgeZeroizesWithImmediateWindow() = runBlocking {
+        val manager = EnclaveSessionManager(GraceWindowDuration.IMMEDIATE)
+        val seedStore = InMemorySeedStore()
+        val buffer = SecureSeedBuffer(ByteArray(32) { 0x78.toByte() })
+        manager.storeSeed(buffer, seedStore)
+
+        // 0m grace: backgrounding zeroizes immediately.
+        assertFalse(manager.purgeOnBackground())
+
+        assertFalse(buffer.isValid)
         assertFalse(manager.isUnlocked())
         assertFailsWith<EnclaveError.SessionLocked> {
             manager.getUnlockedSeed()
         }
+    }
+
+    @Test
+    fun testBackgroundPurgeZeroizesWhenStepUpActive() = runBlocking {
+        val manager = EnclaveSessionManager(GraceWindowDuration.FIVE_MINUTES)
+        val seedStore = InMemorySeedStore()
+        val buffer = SecureSeedBuffer(ByteArray(32) { 0x79.toByte() })
+        manager.storeSeed(buffer, seedStore)
+        manager.setStepUpLockActive(true)
+
+        // Step-up active: grace continuity does not apply, seed is zeroized.
+        assertFalse(manager.purgeOnBackground())
+
+        assertFalse(buffer.isValid)
+        assertFalse(manager.isUnlocked())
     }
 
     @Test

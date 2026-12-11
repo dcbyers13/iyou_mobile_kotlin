@@ -75,6 +75,9 @@ data class EnclaveViewState(
     ),
     val availablePersonas: List<Persona> = emptyList(),
     val pendingChallenge: AuthChallenge? = null,
+    // Signed VP JSON produced by the Manual Signer dialog (copy/submit result).
+    val manualSignerVpJson: String? = null,
+    val manualSignerStatusMessage: String? = null,
     // Inbound deep link stashed while Uninitialized; auto-resumed after onboarding.
     val pendingPostOnboardingDeepLink: DeepLinkAction? = null,
     val pendingInvite: AirlockInvite? = null,

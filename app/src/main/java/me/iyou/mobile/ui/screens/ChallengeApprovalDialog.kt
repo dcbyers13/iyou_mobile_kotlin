@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import me.iyou.mobile.core.domain.models.AuthChallenge
+import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
 import me.iyou.mobile.core.domain.models.MobileVerifyRequest
 import me.iyou.mobile.core.domain.models.Persona
 import me.iyou.mobile.core.domain.state.EnclaveStatus
@@ -25,7 +26,9 @@ fun ChallengeApprovalDialog(
     availablePersonas: List<Persona>,
     onApprove: (Persona) -> Unit,
     onReject: () -> Unit,
-    status: EnclaveStatus = EnclaveStatus.Unlocked(null)
+    status: EnclaveStatus = EnclaveStatus.Unlocked(null),
+    unlockMode: EnclaveUnlockMode = EnclaveUnlockMode.BIOMETRIC_ONLY,
+    onApproveWithPassphrase: (String, Persona) -> Unit = { _, persona -> onApprove(persona) }
 ) {
     val signablePersonas = remember(availablePersonas) {
         availablePersonas.filter {
@@ -42,7 +45,11 @@ fun ChallengeApprovalDialog(
         }
     }
     var selectedPersona by remember(initialPersona) { mutableStateOf(initialPersona) }
+    var passphrase by remember { mutableStateOf("") }
     val canApprove = !selectedPersona.isRootAnchor && selectedPersona.level > 0 && selectedPersona.index > 0L
+    // Locked: approval runs the unlock ceremony inline first (biometric, or PIN
+    // collected below for PIN-gated modes), then signs in the same action.
+    val isLocked = status is EnclaveStatus.Locked
     val colors = LocalEnclaveColors.current
 
     // Empty-keystore guard: never offer signing before a vault exists. The
@@ -170,6 +177,39 @@ fun ChallengeApprovalDialog(
                     }
                 }
 
+                if (isLocked && unlockMode.requiresPassphrase) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "UNLOCK TO APPROVE",
+                        color = colors.textSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    // PIN ceremony runs inline: unlock, then sign + submit immediately.
+                    OutlinedTextField(
+                        value = passphrase,
+                        onValueChange = { passphrase = it },
+                        label = { Text("Vault PIN / Passphrase") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = colors.accent,
+                            unfocusedBorderColor = colors.border,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary
+                        )
+                    )
+                } else if (isLocked) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "Approving will unlock with biometrics first, then sign this request.",
+                        color = colors.textSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(20.dp))
 
                 Row(
@@ -187,13 +227,20 @@ fun ChallengeApprovalDialog(
                     }
 
                     Button(
-                        onClick = { if (canApprove) onApprove(selectedPersona) },
+                        onClick = {
+                            if (!canApprove) return@Button
+                            if (isLocked && unlockMode.requiresPassphrase) {
+                                onApproveWithPassphrase(passphrase, selectedPersona)
+                            } else {
+                                onApprove(selectedPersona)
+                            }
+                        },
                         enabled = canApprove,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Approve")
+                        Text(if (isLocked) "Unlock & Approve" else "Approve")
                     }
                 }
             }

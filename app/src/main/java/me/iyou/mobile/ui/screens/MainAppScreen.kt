@@ -120,7 +120,9 @@ fun MainAppScreen(
                 onBarcodeScanned = { barcode ->
                     showScanner = false
                     onScanScanned(barcode)
-                }
+                },
+                state = state,
+                onIntent = onIntent
             )
         }
 
@@ -409,7 +411,11 @@ fun MainAppScreen(
                 availablePersonas = state.availablePersonas,
                 onApprove = { persona -> onIntent(EnclaveIntent.ApproveChallenge(challenge, persona)) },
                 onReject = { onIntent(EnclaveIntent.RejectChallenge) },
-                status = state.status
+                status = state.status,
+                unlockMode = state.unlockMode,
+                onApproveWithPassphrase = { passphrase, persona ->
+                    onIntent(EnclaveIntent.ApproveChallengeWithPassphrase(challenge, persona, passphrase))
+                }
             )
         }
 

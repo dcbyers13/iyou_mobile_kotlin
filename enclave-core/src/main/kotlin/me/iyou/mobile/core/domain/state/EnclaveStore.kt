@@ -17,6 +17,7 @@ import me.iyou.mobile.core.crypto.PairedVaultManifest
 import me.iyou.mobile.core.crypto.PairingManifestPersona
 import me.iyou.mobile.core.crypto.SecureSeedBuffer
 import me.iyou.mobile.core.crypto.SeedStore
+import me.iyou.mobile.core.domain.models.AuthChallenge
 import me.iyou.mobile.core.domain.models.EnclaveAccentColor
 import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.EnclaveThemeMode
@@ -26,9 +27,11 @@ import me.iyou.mobile.core.domain.models.PendingSyncItem
 import me.iyou.mobile.core.domain.models.Persona
 import me.iyou.mobile.core.domain.models.StoredCredential
 import me.iyou.mobile.core.domain.models.SyncItemKind
+import me.iyou.mobile.core.domain.usecases.DefaultManualSignChallengeUseCase
 import me.iyou.mobile.core.domain.usecases.DefaultPairDesktopEnclaveUseCase
 import me.iyou.mobile.core.domain.usecases.DefaultRedeemInviteUseCase
 import me.iyou.mobile.core.domain.usecases.DefaultSignChallengeUseCase
+import me.iyou.mobile.core.domain.usecases.ManualSignChallengeUseCase
 import me.iyou.mobile.core.domain.usecases.PairDesktopEnclaveUseCase
 import me.iyou.mobile.core.domain.usecases.RedeemInviteUseCase
 import me.iyou.mobile.core.domain.usecases.SignChallengeUseCase
@@ -79,6 +82,12 @@ class EnclaveStore(
         sessionManager = sessionManager,
         cryptoBridge = cryptoBridge,
         idpClient = idpClient
+    )
+    val manualSignChallengeUseCase: DefaultManualSignChallengeUseCase = DefaultManualSignChallengeUseCase(
+        sessionManager = sessionManager,
+        cryptoBridge = cryptoBridge,
+        idpClient = idpClient,
+        deepLinkRouter = deepLinkRouter
     )
     val pairDesktopEnclaveUseCase: PairDesktopEnclaveUseCase = DefaultPairDesktopEnclaveUseCase(
         seedStore = seedStore,
@@ -193,29 +202,7 @@ class EnclaveStore(
                 unlockEnclaveInternal()
             }
             is EnclaveIntent.UnlockWithPassphrase -> {
-                try {
-                    sessionManager.unlockWithPassphrase(
-                        passphrase = intent.passphrase,
-                        seedStore = seedStore,
-                        authenticator = authenticator,
-                        cryptoBridge = cryptoBridge
-                    )
-                    val seed = sessionManager.getUnlockedSeed()
-                    loadPersonasInternal(seed)
-                    sessionManager.setStepUpLockActive(false)
-                    preferencesStore.saveStepUpLockActive(false)
-                    val expiresAt = System.currentTimeMillis() + _state.value.graceWindow.seconds * 1000L
-                    _state.value = _state.value.copy(
-                        status = EnclaveStatus.Unlocked(expiresAtEpochMs = expiresAt),
-                        isStepUpLockActive = false,
-                        statusMessage = "Enclave Unlocked",
-                        error = null
-                    )
-                } catch (e: EnclaveError) {
-                    _state.value = _state.value.copy(error = e)
-                } catch (e: Exception) {
-                    _state.value = _state.value.copy(error = EnclaveError.PairingDecryptionFailed(e.message ?: "Unlock failed"))
-                }
+                unlockWithPassphraseInternal(intent.passphrase)
             }
             is EnclaveIntent.SetUnlockMode -> {
                 try {
@@ -647,21 +634,81 @@ class EnclaveStore(
                         statusMessage = "Set Up Pocket Enclave First",
                         error = null
                     )
-                } else try {
-                    val response = signChallengeUseCase.execute(intent.challenge, intent.persona)
-                    if (response.solved) {
-                        _state.value = _state.value.copy(
-                            pendingChallenge = null,
-                            status = EnclaveStatus.ChallengeSuccess(intent.challenge.nextUrlString),
-                            statusMessage = "Authentication Solved: Sovereign Tier Promoted",
-                            error = null
-                        )
-                    }
-                } catch (e: EnclaveError) {
-                    _state.value = _state.value.copy(error = e)
-                } catch (e: Exception) {
-                    _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Sign error"))
+                } else if (unlockForChallengeInternal()) {
+                    // Inline biometric unlock (when locked) completes first, then
+                    // signing + POST /auth/mobile-verify/ proceed in the same dispatch.
+                    executeApprovedChallengeInternal(intent.challenge, intent.persona)
                 }
+                // Unlock declined/failed: error already recorded, nothing is signed,
+                // and the pending challenge stays available for a retry.
+            }
+            is EnclaveIntent.ApproveChallengeWithPassphrase -> {
+                if (isUninitializedForDeepLink()) {
+                    _state.value = _state.value.copy(
+                        pendingPostOnboardingDeepLink = DeepLinkAction.AuthChallengeAction(intent.challenge),
+                        pendingChallenge = null,
+                        statusMessage = "Set Up Pocket Enclave First",
+                        error = null
+                    )
+                } else if (unlockWithPassphraseInternal(intent.passphrase)) {
+                    executeApprovedChallengeInternal(intent.challenge, intent.persona)
+                }
+            }
+            is EnclaveIntent.SignManualChallenge -> {
+                try {
+                    val vp = manualSignChallengeUseCase.sign(intent.input, intent.persona)
+                    _state.value = _state.value.copy(
+                        manualSignerVpJson = manualSignChallengeUseCase.encodeVpJson(vp),
+                        manualSignerStatusMessage = "VP signed for challenge ${vp.challenge} — copy it or submit with a full iyouauth://sign URI",
+                        error = null
+                    )
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(
+                        manualSignerVpJson = null,
+                        manualSignerStatusMessage = e.message,
+                        error = e
+                    )
+                } catch (e: Exception) {
+                    val failure = EnclaveError.CryptoBridgeFailed(e.message ?: "Manual signing failed")
+                    _state.value = _state.value.copy(
+                        manualSignerVpJson = null,
+                        manualSignerStatusMessage = failure.message,
+                        error = failure
+                    )
+                }
+            }
+            is EnclaveIntent.SubmitManualChallenge -> {
+                try {
+                    val submission = manualSignChallengeUseCase.signAndSubmit(intent.input, intent.persona)
+                    _state.value = _state.value.copy(
+                        manualSignerVpJson = manualSignChallengeUseCase.encodeVpJson(submission.presentation),
+                        manualSignerStatusMessage = if (submission.response.solved) {
+                            "Submitted to /auth/mobile-verify/ — authentication solved"
+                        } else {
+                            "Submitted to /auth/mobile-verify/ — not solved"
+                        },
+                        error = null
+                    )
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(
+                        manualSignerVpJson = null,
+                        manualSignerStatusMessage = e.message,
+                        error = e
+                    )
+                } catch (e: Exception) {
+                    val failure = EnclaveError.CryptoBridgeFailed(e.message ?: "Manual submit failed")
+                    _state.value = _state.value.copy(
+                        manualSignerVpJson = null,
+                        manualSignerStatusMessage = failure.message,
+                        error = failure
+                    )
+                }
+            }
+            is EnclaveIntent.DismissManualSignerResult -> {
+                _state.value = _state.value.copy(
+                    manualSignerVpJson = null,
+                    manualSignerStatusMessage = null
+                )
             }
             is EnclaveIntent.RejectChallenge -> {
                 _state.value = _state.value.copy(
@@ -697,8 +744,10 @@ class EnclaveStore(
                 _state.value = _state.value.copy(relayStatus = status)
             }
             is EnclaveIntent.PurgeMemory -> {
-                sessionManager.purgeOnBackground()
-                if (_state.value.status is EnclaveStatus.Unlocked) {
+                // `ON_STOP` continuity: an unexpired 5m/15m grace window (step-up
+                // inactive) retains the session; immediate/expired/step-up zeroizes.
+                val retained = sessionManager.purgeOnBackground()
+                if (!retained && _state.value.status is EnclaveStatus.Unlocked) {
                     _state.value = _state.value.copy(status = EnclaveStatus.Locked)
                 }
             }
@@ -1030,6 +1079,81 @@ class EnclaveStore(
 
         val relayHealth = relayProber.probe(_state.value.activeRelayUrl)
         _state.value = _state.value.copy(relayStatus = relayHealth)
+    }
+
+    /** PIN unlock ceremony shared by `UnlockWithPassphrase` and inline challenge approval. */
+    private suspend fun unlockWithPassphraseInternal(passphrase: String): Boolean {
+        return try {
+            sessionManager.unlockWithPassphrase(
+                passphrase = passphrase,
+                seedStore = seedStore,
+                authenticator = authenticator,
+                cryptoBridge = cryptoBridge
+            )
+            val seed = sessionManager.getUnlockedSeed()
+            loadPersonasInternal(seed)
+            sessionManager.setStepUpLockActive(false)
+            preferencesStore.saveStepUpLockActive(false)
+            val expiresAt = System.currentTimeMillis() + _state.value.graceWindow.seconds * 1000L
+            _state.value = _state.value.copy(
+                status = EnclaveStatus.Unlocked(expiresAtEpochMs = expiresAt),
+                isStepUpLockActive = false,
+                statusMessage = "Enclave Unlocked",
+                error = null
+            )
+            true
+        } catch (e: EnclaveError) {
+            _state.value = _state.value.copy(error = e)
+            false
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(error = EnclaveError.PairingDecryptionFailed(e.message ?: "Unlock failed"))
+            false
+        }
+    }
+
+    /**
+     * Inline unlock ceremony for OOB challenge approval from a locked state.
+     * An already-live session inside its grace window needs no ceremony; a
+     * step-up/PIN-gated vault cannot be bypassed biometrically (the dialog
+     * collects the PIN and uses `ApproveChallengeWithPassphrase` instead).
+     */
+    private suspend fun unlockForChallengeInternal(): Boolean {
+        if (_state.value.status is EnclaveStatus.Unlocked && sessionManager.isUnlocked()) {
+            return true
+        }
+        if (_state.value.isStepUpLockActive && _state.value.hasConfiguredPin) {
+            _state.value = _state.value.copy(
+                error = EnclaveError.CryptoBridgeFailed("Step-Up Protection Active: Passphrase required to unlock")
+            )
+            return false
+        }
+        if (_state.value.unlockMode.requiresPassphrase) {
+            _state.value = _state.value.copy(
+                error = EnclaveError.CryptoBridgeFailed("Passphrase required to unlock enclave")
+            )
+            return false
+        }
+        unlockEnclaveInternal()
+        return _state.value.status is EnclaveStatus.Unlocked && _state.value.error == null
+    }
+
+    /** Signs an approved challenge and POSTs it; caller has already ensured an unlocked session. */
+    private suspend fun executeApprovedChallengeInternal(challenge: AuthChallenge, persona: Persona) {
+        try {
+            val response = signChallengeUseCase.execute(challenge, persona)
+            if (response.solved) {
+                _state.value = _state.value.copy(
+                    pendingChallenge = null,
+                    status = EnclaveStatus.ChallengeSuccess(challenge.nextUrlString),
+                    statusMessage = "Authentication Solved: Sovereign Tier Promoted",
+                    error = null
+                )
+            }
+        } catch (e: EnclaveError) {
+            _state.value = _state.value.copy(error = e)
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Sign error"))
+        }
     }
 
     private suspend fun unlockEnclaveInternal() {

@@ -56,6 +56,7 @@ fun SettingsDialog(
     var showCredentialsDialog by remember { mutableStateOf(false) }
     var showRevokeConfirmDialog by remember { mutableStateOf(false) }
     var showUnpairSheet by remember { mutableStateOf(false) }
+    var showManualSigner by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val colors = LocalEnclaveColors.current
 
@@ -692,6 +693,30 @@ fun SettingsDialog(
                     )
                 }
 
+                // Manual Challenge Signer (Advanced mode only)
+                if (!state.isSimpleMode) {
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Button(
+                        onClick = { showManualSigner = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text("Manual Challenge Signer", color = colors.textPrimary, fontSize = 13.sp)
+                                Text("Paste an iyouauth://sign URI or raw UUID and sign a VP manually", color = colors.textSecondary, fontSize = 10.sp)
+                            }
+                            Icon(Icons.Default.Edit, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(24.dp))
 
                 // Edit Persona Display Names & @handles (RFC-006)
@@ -1197,6 +1222,14 @@ fun SettingsDialog(
                     }
                 }
             }
+        }
+
+        if (showManualSigner) {
+            ManualSignerDialog(
+                state = state,
+                onIntent = onIntent,
+                onDismiss = { showManualSigner = false }
+            )
         }
 
         if (state.sessionRevokeSuccess) {

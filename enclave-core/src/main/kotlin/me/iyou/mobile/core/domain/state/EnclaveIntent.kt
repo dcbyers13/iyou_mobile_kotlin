@@ -72,7 +72,22 @@ sealed class EnclaveIntent {
     data class SelectPersonaById(val personaId: String) : EnclaveIntent()
     data class HandleScannedUri(val uriString: String) : EnclaveIntent()
     data class ApproveChallenge(val challenge: AuthChallenge, val persona: Persona) : EnclaveIntent()
+
+    /** Approve while locked in a PIN-gated mode: PIN unlock ceremony runs inline, then signing proceeds. */
+    data class ApproveChallengeWithPassphrase(
+        val challenge: AuthChallenge,
+        val persona: Persona,
+        val passphrase: String
+    ) : EnclaveIntent()
+
     object RejectChallenge : EnclaveIntent()
+
+    /** Manual Signer dialog: sign a pasted `iyouauth://sign` URI or raw UUID into a copyable VP. */
+    data class SignManualChallenge(val input: String, val persona: Persona) : EnclaveIntent()
+
+    /** Manual Signer dialog: sign and POST to `/auth/mobile-verify/` (requires a URI input with origin). */
+    data class SubmitManualChallenge(val input: String, val persona: Persona) : EnclaveIntent()
+    object DismissManualSignerResult : EnclaveIntent()
     data class RedeemInvite(val invite: AirlockInvite) : EnclaveIntent()
     object DismissChallengeSuccess : EnclaveIntent()
     object ProbeRelay : EnclaveIntent()

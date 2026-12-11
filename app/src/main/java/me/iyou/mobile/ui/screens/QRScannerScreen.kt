@@ -36,23 +36,35 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import me.iyou.mobile.core.domain.state.EnclaveIntent
+import me.iyou.mobile.core.domain.state.EnclaveViewState
 import me.iyou.mobile.ui.theme.*
 import java.nio.ByteBuffer
 
 @Composable
 fun QrScannerDialog(
     onDismiss: () -> Unit,
-    onBarcodeScanned: (String) -> Unit
+    onBarcodeScanned: (String) -> Unit,
+    state: EnclaveViewState? = null,
+    onIntent: (EnclaveIntent) -> Unit = {}
 ) {
-    QRScannerDialog(onDismiss = onDismiss, onBarcodeScanned = onBarcodeScanned)
+    QRScannerDialog(
+        onDismiss = onDismiss,
+        onBarcodeScanned = onBarcodeScanned,
+        state = state,
+        onIntent = onIntent
+    )
 }
 
 @Composable
 fun QRScannerDialog(
     onDismiss: () -> Unit,
-    onBarcodeScanned: (String) -> Unit
+    onBarcodeScanned: (String) -> Unit,
+    state: EnclaveViewState? = null,
+    onIntent: (EnclaveIntent) -> Unit = {}
 ) {
     var manualInput by remember { mutableStateOf("") }
+    var showManualSigner by remember { mutableStateOf(false) }
     var useFrontCamera by remember { mutableStateOf(false) }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
@@ -99,6 +111,14 @@ fun QRScannerDialog(
     }
 
     val colors = LocalEnclaveColors.current
+
+    if (showManualSigner && state != null) {
+        ManualSignerDialog(
+            state = state,
+            onIntent = onIntent,
+            onDismiss = { showManualSigner = false }
+        )
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -232,6 +252,18 @@ fun QRScannerDialog(
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text("Process Input")
+                    }
+                    if (state != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { showManualSigner = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSlate100),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Manual Challenge Signer")
+                        }
                     }
                 }
             }

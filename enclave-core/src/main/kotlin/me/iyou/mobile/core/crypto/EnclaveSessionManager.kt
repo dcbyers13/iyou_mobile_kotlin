@@ -11,8 +11,11 @@ import me.iyou.mobile.core.domain.state.GraceWindowDuration
  *
  * Security Invariants:
  * - Enforces configurable grace window (`0m` immediate lock, `5m`, or `15m`).
- * - Zeroes and purges the in-memory root seed immediately on timer expiry, manual panic lock,
- *   or application background transition (`ON_STOP`).
+ * - Zeroes and purges the in-memory root seed immediately on timer expiry or manual panic lock.
+ * - On application background transition (`ON_STOP`), the seed is zeroized immediately when
+ *   the grace window is `IMMEDIATE`, step-up lock is active, or the window has expired;
+ *   otherwise (`5m`/`15m`, not step-up, unexpired) the unlocked session is retained so
+ *   foreground return within the window needs no re-authentication.
  */
 class EnclaveSessionManager(
     defaultGraceWindow: GraceWindowDuration = GraceWindowDuration.IMMEDIATE
@@ -203,10 +206,30 @@ class EnclaveSessionManager(
         lastUnlockedAtEpochMs = null
     }
 
-    suspend fun purgeOnBackground() = mutex.withLock {
-        inMemorySeed?.wipe()
-        inMemorySeed = null
-        lastUnlockedAtEpochMs = null
+    /**
+     * Background (`ON_STOP`) custody decision.
+     *
+     * @return `true` when the unlocked session is retained in memory: a non-immediate
+     * grace window (`5m`/`15m`) that has not yet expired and step-up lock is inactive.
+     * The original unlock timestamp is kept, so expiry still fires at
+     * `lastUnlocked + graceWindow` even across background/foreground cycles.
+     * In every other case (immediate window, step-up active, expired, no seed) the
+     * seed is zeroized immediately and `false` is returned.
+     */
+    suspend fun purgeOnBackground(referenceEpochMs: Long = System.currentTimeMillis()): Boolean = mutex.withLock {
+        val seed = inMemorySeed ?: return@withLock false
+        val lastUnlocked = lastUnlockedAtEpochMs
+        val retained = !isStepUpLockActive &&
+            graceWindow != GraceWindowDuration.IMMEDIATE &&
+            seed.isValid &&
+            lastUnlocked != null &&
+            ((referenceEpochMs - lastUnlocked) / 1000.0) in 0.0..graceWindow.seconds.toDouble()
+        if (!retained) {
+            seed.wipe()
+            inMemorySeed = null
+            lastUnlockedAtEpochMs = null
+        }
+        retained
     }
 
     private fun isUnlockedInternal(): Boolean {
