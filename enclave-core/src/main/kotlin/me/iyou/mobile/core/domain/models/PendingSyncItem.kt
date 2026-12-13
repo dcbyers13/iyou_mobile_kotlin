@@ -59,14 +59,18 @@ data class PendingSyncItem(
             did: String,
             label: String,
             handle: String? = null,
-            nip05: String? = null
+            nip05: String? = null,
+            profileId: String? = null
         ): PendingSyncItem {
             if (derivationIndex <= 0L || level <= 0) {
                 throw EnclaveError.RootAnchorRestricted
             }
             val (cleanHandle, derivedNip05) = Persona.normalizeHandle(handle)
             val resolvedNip05 = nip05?.trim()?.takeIf { it.isNotEmpty() } ?: derivedNip05
+            val resolvedProfileId = profileId?.trim()?.takeIf { it.isNotEmpty() }
+                ?: Persona.defaultProfileId(derivationIndex)
             val payload = buildJsonObject {
+                put("profile_id", resolvedProfileId)
                 put("derivation_index", derivationIndex)
                 put("did", did)
                 put("display_name", label)
@@ -76,6 +80,7 @@ data class PendingSyncItem(
                 put("label", label)
                 put("level", level)
                 put("name", label)
+                put("active", false)
                 if (resolvedNip05 != null) {
                     put("nip05", resolvedNip05)
                 }

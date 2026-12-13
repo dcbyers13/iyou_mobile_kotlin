@@ -43,7 +43,10 @@ sealed class EnclaveIntent {
     ) : EnclaveIntent()
     data class UpdatePersonaHandle(val didKey: String, val handle: String?) : EnclaveIntent()
     data class CreateContextualPersona(val label: String? = null, val handle: String? = null) : EnclaveIntent()
-    data class RefreshPersonasFromManifest(val personas: List<PairingManifestPersona>) : EnclaveIntent()
+    data class RefreshPersonasFromManifest(
+        val personas: List<PairingManifestPersona>,
+        val removedProfileIds: List<String> = emptyList()
+    ) : EnclaveIntent()
     data class ConfirmAddContact(val proposal: InboundContactProposal) : EnclaveIntent()
     object DismissContactProposal : EnclaveIntent()
     data class ClaimDisclosureCard(val cardJson: String) : EnclaveIntent()

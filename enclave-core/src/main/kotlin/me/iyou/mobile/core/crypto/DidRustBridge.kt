@@ -42,7 +42,24 @@ data class PairingManifestPersona(
     val derivationIndex: Long,
     val active: Boolean,
     val handle: String? = null,
-    val nip05: String? = null
+    val nip05: String? = null,
+    val displayName: String? = null,
+    val avatarUrl: String? = null,
+    val bannerUrl: String? = null,
+    val bio: String? = null,
+    val didKey: String? = null,
+    val nostrPubkeyHex: String? = null
+)
+
+/**
+ * DTO matching UniFFI `ManifestSyncPayloadFfi`: decrypted inbound
+ * `iyou_home` -> mobile manifest-sync payload (kind 30078 / offline QR).
+ */
+data class ManifestSyncPayload(
+    val ver: Long,
+    val exportedAt: Long,
+    val personas: List<PairingManifestPersona> = emptyList(),
+    val removedProfileIds: List<String> = emptyList()
 )
 
 /**
@@ -147,8 +164,14 @@ interface DidRustBridge {
     fun signSyncDelta(
         rootSeed: SecureSeedBuffer,
         deviceDerivationIndex: Long,
-        payloadJson: String
+        itemId: String,
+        payloadJson: String,
+        timestamp: Long
     ): SignedSyncDelta
+    fun decryptManifestSync(
+        rootSeed: SecureSeedBuffer,
+        envelopeJson: String
+    ): ManifestSyncPayload
     fun buildSyncDeltaRelayEvent(
         rootSeed: SecureSeedBuffer,
         deviceDerivationIndex: Long,

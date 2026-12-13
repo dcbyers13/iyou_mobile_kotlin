@@ -67,6 +67,7 @@ sealed class ParsedRoute {
     data class DependentLeafRoute(val bundle: DependentProvisioningBundle) : ParsedRoute()
     data class CredentialImportRoute(val proposal: CredentialImportProposal) : ParsedRoute()
     data class CredentialPresentRoute(val request: CredentialPresentationRequest) : ParsedRoute()
+    data class ManifestSyncRoute(val payload: String) : ParsedRoute()
     data class UnrecognizedRoute(val uriString: String) : ParsedRoute()
 }
 
@@ -104,6 +105,17 @@ class DeepLinkRouter {
 
         // 2. Desktop Pairing Scheme: iyouhome://pair, iyouhome://pair-sealed, or iyouhome://dependent
         if (scheme == "iyouhome") {
+            // Offline manifest sync: iyouhome://manifest-sync?payload=<base64 envelope>
+            val isManifestSync = host == "manifest-sync" || (uri.path?.contains("manifest-sync") == true)
+            if (isManifestSync) {
+                val payload = queryParams["payload"] ?: queryParams["envelope"]
+                    ?: queryParams["data"] ?: queryParams["manifest"]
+                if (!payload.isNullOrEmpty()) {
+                    return ParsedRoute.ManifestSyncRoute(payload)
+                }
+                throw EnclaveError.InvalidChallengeUri("Missing 'payload' parameter in manifest-sync URL")
+            }
+
             // Dependent Leaf Provisioning: iyouhome://dependent?bundle=...
             val isDependent = host == "dependent" || uri.path == "/dependent" || uri.path == "dependent"
             if (isDependent) {

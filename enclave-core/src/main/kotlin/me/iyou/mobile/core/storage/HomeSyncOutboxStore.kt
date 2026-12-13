@@ -22,7 +22,8 @@ interface HomeSyncOutboxStore {
             did = persona.didKey,
             label = persona.label,
             handle = persona.handle,
-            nip05 = persona.nip05
+            nip05 = persona.nip05,
+            profileId = persona.profileId
         )
         enqueueItem(item)
     }

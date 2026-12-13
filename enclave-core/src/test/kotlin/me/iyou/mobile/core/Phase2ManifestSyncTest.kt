@@ -1,0 +1,408 @@
+package me.iyou.mobile.core
+
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import me.iyou.mobile.core.crypto.DeterministicMockDidRustBridge
+import me.iyou.mobile.core.crypto.InMemorySeedStore
+import me.iyou.mobile.core.crypto.ManifestSyncPayload
+import me.iyou.mobile.core.crypto.PairingManifestPersona
+import me.iyou.mobile.core.crypto.SecureSeedBuffer
+import me.iyou.mobile.core.domain.models.EnclaveError
+import me.iyou.mobile.core.domain.models.PendingSyncItem
+import me.iyou.mobile.core.domain.models.Persona
+import me.iyou.mobile.core.domain.models.SyncItemKind
+import me.iyou.mobile.core.domain.state.EnclaveIntent
+import me.iyou.mobile.core.domain.state.EnclaveStore
+import me.iyou.mobile.core.network.DefaultHomeSyncFlushService
+import me.iyou.mobile.core.network.HomeSyncFlushResult
+import me.iyou.mobile.core.network.HomeSyncFlushService
+import me.iyou.mobile.core.network.ManifestPullOutcome
+import me.iyou.mobile.core.router.DeepLinkRouter
+import me.iyou.mobile.core.router.ParsedRoute
+import me.iyou.mobile.core.storage.FileHomeSyncOutboxStore
+import me.iyou.mobile.core.storage.FilePersonaCacheStore
+import me.iyou.mobile.core.storage.InMemoryEnclavePreferencesStore
+import org.junit.jupiter.api.Test
+import java.io.File
+import java.util.Base64
+import java.util.UUID
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class Phase2ManifestSyncTest {
+
+    /** Configurable flush-service double for EnclaveStore push+pull tests. */
+    private class StubFlushService(
+        var flushResult: HomeSyncFlushResult,
+        var pullOutcome: ManifestPullOutcome
+    ) : HomeSyncFlushService {
+        override suspend fun flushOutbox(
+            seed: SecureSeedBuffer,
+            deviceDerivationIndex: Long,
+            targetHomeDid: String,
+            relayEndpoints: List<String>,
+            timeoutSeconds: Double
+        ): HomeSyncFlushResult = flushResult
+
+        override suspend fun generateOfflineSyncQrPayload(
+            seed: SecureSeedBuffer,
+            deviceDerivationIndex: Long
+        ): String? = "iyouhome://sync?delta="
+
+        override suspend fun broadcastEventAcrossRelays(
+            eventJson: String,
+            relayEndpoints: List<String>,
+            timeoutSeconds: Double
+        ): Boolean = true
+
+        override suspend fun pullLatestManifestSync(
+            seed: SecureSeedBuffer,
+            deviceDid: String,
+            relayEndpoints: List<String>,
+            timeoutSeconds: Double
+        ): ManifestPullOutcome = pullOutcome
+    }
+
+    private fun tempFile(label: String): File =
+        File.createTempFile("phase2_${label}_${UUID.randomUUID().toString().take(8)}", ".json")
+            .also { it.deleteOnExit() }
+
+    private fun makeStore(
+        flushService: HomeSyncFlushService? = null
+    ): Triple<EnclaveStore, FilePersonaCacheStore, FileHomeSyncOutboxStore> {
+        val personaCache = FilePersonaCacheStore(tempFile("personas"))
+        val outbox = FileHomeSyncOutboxStore(tempFile("outbox"))
+        val bridge = DeterministicMockDidRustBridge()
+        val store = EnclaveStore(
+            seedStore = InMemorySeedStore(),
+            cryptoBridge = bridge,
+            personaCacheStore = personaCache,
+            homeSyncOutboxStore = outbox,
+            preferencesStore = InMemoryEnclavePreferencesStore(),
+            homeSyncFlushService = flushService ?: DefaultHomeSyncFlushService(outbox, bridge)
+        )
+        return Triple(store, personaCache, outbox)
+    }
+
+    private fun manifestPersona(
+        profileId: String,
+        name: String,
+        index: Long,
+        handle: String? = null,
+        didKey: String? = null
+    ) = PairingManifestPersona(
+        profileId = profileId,
+        name = name,
+        level = 2,
+        derivationIndex = index,
+        active = false,
+        handle = handle,
+        nip05 = handle?.let { "$it@iyou.me" },
+        didKey = didKey,
+        nostrPubkeyHex = null
+    )
+
+    /** Seeds a store whose cache holds `[1, 2m]` where `2m` is the mobile-created tentative burner. */
+    private suspend fun seedTentativeMobileBurner(
+        store: EnclaveStore,
+        cache: FilePersonaCacheStore,
+        bridge: DeterministicMockDidRustBridge
+    ): Persona {
+        store.dispatch(EnclaveIntent.CreateNewEnclave)
+        val seed = store.sessionManager.getUnlockedSeed()
+        val l1 = bridge.derivePersona(seed, 1)
+        val l2Derived = bridge.derivePersona(seed, 2)
+        val tentative = Persona(
+            level = 2,
+            index = 2,
+            didKey = l2Derived.didKey,
+            label = "Mobile Burner",
+            nostrPubkeyHex = l2Derived.nostrPubkeyHex,
+            handle = "mobileburner",
+            nip05 = "mobileburner@iyou.me",
+            profileId = "burner-uuid-m"
+        )
+        cache.saveCachedPersonas(
+            listOf(
+                Persona(level = 1, index = 1, didKey = l1.didKey, label = l1.label, active = true),
+                tentative
+            )
+        )
+        return tentative
+    }
+
+    @Test
+    fun testStrictRelayOkVerdict() {
+        val id = "abc123eventid"
+        assertEquals(true, DefaultHomeSyncFlushService.relayOkVerdict("""["OK","$id",true,""]""", id))
+        assertEquals(false, DefaultHomeSyncFlushService.relayOkVerdict("""["OK","$id",false,"rate-limited: slow down"]""", id))
+        assertNull(DefaultHomeSyncFlushService.relayOkVerdict("""["OK","other-id",true,""]""", id))
+        assertNull(DefaultHomeSyncFlushService.relayOkVerdict("""["NOTICE","ok true"]""", id))
+        assertNull(DefaultHomeSyncFlushService.relayOkVerdict("OK true", id))
+        assertNull(DefaultHomeSyncFlushService.relayOkVerdict("""["OK","$id","true",""]""", id))
+    }
+
+    @Test
+    fun testPersonaUpdateWireCompatibility() {
+        val item = PendingSyncItem.personaUpdate(
+            derivationIndex = 4,
+            level = 2,
+            did = "did:key:z6MkBurner4",
+            label = "Gaming",
+            handle = "gaming",
+            profileId = "burner-uuid-1"
+        )
+        val json = Json.parseToJsonElement(item.payloadJson).jsonObject
+        assertEquals("burner-uuid-1", json["profile_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(false, json["active"]?.jsonPrimitive?.boolean)
+        assertEquals("Gaming", json["name"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("Gaming", json["display_name"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("gaming", json["handle"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("gaming@iyou.me", json["nip05"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(4L, json["derivation_index"]?.jsonPrimitive?.long)
+    }
+
+    @Test
+    fun testProfileIdPersistence() = runBlocking {
+        val cache = FilePersonaCacheStore(tempFile("personas"))
+        val burner = Persona(
+            level = 2, index = 4, didKey = "did:key:z6MkBurner4", label = "Gaming",
+            handle = "gaming", nip05 = "gaming@iyou.me", profileId = "burner-uuid-stable"
+        )
+        val primary = Persona(level = 1, index = 1, didKey = "did:key:z6MkPrimary", label = "Main", active = true)
+        cache.saveCachedPersonas(listOf(primary, burner))
+
+        val reloaded = cache.loadCachedPersonas()
+        assertEquals("burner-uuid-stable", reloaded.first { it.index == 4L }.profileId)
+        assertEquals("primary", reloaded.first { it.index == 1L }.profileId)
+        assertEquals("anchor", Persona(level = 0, index = 0, didKey = "did:key:z6MkRoot", label = "Root").profileId)
+    }
+
+    @Test
+    fun testFullManifestReindexConvergence() = runBlocking {
+        val (store, cache, _) = makeStore()
+        val bridge = DeterministicMockDidRustBridge()
+        seedTentativeMobileBurner(store, cache, bridge)
+
+        store.dispatch(
+            EnclaveIntent.RefreshPersonasFromManifest(
+                listOf(
+                    manifestPersona(profileId = "primary", name = "Main", index = 1),
+                    manifestPersona(profileId = "desktop-uuid-2", name = "Desktop Two", index = 2, handle = "desktwo"),
+                    manifestPersona(profileId = "desktop-uuid-3", name = "Desktop Three", index = 3, handle = "deskthree"),
+                    manifestPersona(profileId = "burner-uuid-m", name = "Mobile Burner", index = 4, handle = "mobileburner")
+                )
+            )
+        )
+
+        val state = store.getState()
+        assertEquals(listOf(1L, 2L, 3L, 4L), state.availablePersonas.map { it.index })
+        assertEquals("desktop-uuid-2", state.availablePersonas.first { it.index == 2L }.profileId)
+        assertEquals("burner-uuid-m", state.availablePersonas.first { it.index == 4L }.profileId)
+        assertEquals("mobileburner", state.availablePersonas.first { it.index == 4L }.handle)
+        assertEquals("mobileburner@iyou.me", state.availablePersonas.first { it.index == 4L }.nip05)
+        assertEquals(1, state.availablePersonas.count { it.profileId == "burner-uuid-m" })
+    }
+
+    @Test
+    fun testIncrementalReindexConvergence() = runBlocking {
+        val (store, cache, _) = makeStore()
+        val bridge = DeterministicMockDidRustBridge()
+        seedTentativeMobileBurner(store, cache, bridge)
+
+        store.dispatch(
+            EnclaveIntent.RefreshPersonasFromManifest(
+                listOf(manifestPersona(profileId = "burner-uuid-m", name = "Mobile Burner", index = 4, handle = "mobileburner"))
+            )
+        )
+
+        val state = store.getState()
+        assertEquals(listOf(1L, 4L), state.availablePersonas.map { it.index })
+        assertEquals("burner-uuid-m", state.availablePersonas.first { it.index == 4L }.profileId)
+    }
+
+    @Test
+    fun testRemovedProfileIds() = runBlocking {
+        val (store, cache, _) = makeStore()
+        val bridge = DeterministicMockDidRustBridge()
+        seedTentativeMobileBurner(store, cache, bridge)
+
+        store.dispatch(
+            EnclaveIntent.RefreshPersonasFromManifest(
+                emptyList(),
+                removedProfileIds = listOf("burner-uuid-m", "primary", "anchor")
+            )
+        )
+
+        assertEquals(listOf(1L), store.getState().availablePersonas.map { it.index })
+    }
+
+    @Test
+    fun testLockedSeedRefreshRetainsViaDidKey() = runBlocking {
+        val (store, cache, _) = makeStore()
+        val bridge = DeterministicMockDidRustBridge()
+        seedTentativeMobileBurner(store, cache, bridge)
+        store.dispatch(EnclaveIntent.LockNow)
+
+        store.dispatch(
+            EnclaveIntent.RefreshPersonasFromManifest(
+                listOf(
+                    manifestPersona(
+                        profileId = "desktop-uuid-9", name = "Locked Burner", index = 9,
+                        handle = "lockedburner", didKey = "did:key:z6MkManifestLocked9"
+                    )
+                )
+            )
+        )
+
+        val retained = store.getState().availablePersonas.first { it.index == 9L }
+        assertEquals("did:key:z6MkManifestLocked9", retained.didKey)
+        assertEquals("desktop-uuid-9", retained.profileId)
+        assertEquals("lockedburner", retained.handle)
+    }
+
+    @Test
+    fun testFailedPushDoesNotAdvanceLastSyncedAt() = runBlocking {
+        val stub = StubFlushService(
+            flushResult = HomeSyncFlushResult(
+                flushedCount = 0,
+                remainingCount = 1,
+                isOnlineSuccess = false,
+                message = "Failed to sync 1 mutation(s)"
+            ),
+            pullOutcome = ManifestPullOutcome.NoManifest
+        )
+        val (store, _, _) = makeStore(flushService = stub)
+        store.dispatch(EnclaveIntent.CreateNewEnclave)
+
+        store.dispatch(EnclaveIntent.FlushHomeSyncOutbox)
+
+        val state = store.getState()
+        assertNull(state.lastSyncedAt)
+        assertTrue(state.statusMessage?.contains("partial sync") == true)
+    }
+
+    @Test
+    fun testSuccessfulPushPullAdvancesLastSyncedAt() = runBlocking {
+        val pulled = manifestPersona(profileId = "desktop-uuid-5", name = "Pulled Burner", index = 5, handle = "pulledfive")
+        val stub = StubFlushService(
+            flushResult = HomeSyncFlushResult(
+                flushedCount = 1,
+                remainingCount = 0,
+                isOnlineSuccess = true,
+                message = "Synchronized 1 delta(s) via Nostr relay."
+            ),
+            pullOutcome = ManifestPullOutcome.Applied(
+                ManifestSyncPayload(ver = 1, exportedAt = 1765400000, personas = listOf(pulled), removedProfileIds = emptyList())
+            )
+        )
+        val (store, _, _) = makeStore(flushService = stub)
+        store.dispatch(EnclaveIntent.CreateNewEnclave)
+
+        store.dispatch(EnclaveIntent.FlushHomeSyncOutbox)
+
+        val state = store.getState()
+        assertNotNull(state.lastSyncedAt)
+        assertEquals("desktop-uuid-5", state.availablePersonas.first { it.index == 5L }.profileId)
+        assertTrue(state.statusMessage?.contains("pulled manifest") == true)
+    }
+
+    @Test
+    fun testManifestSyncQrRoute() = runBlocking {
+        val (store, _, _) = makeStore()
+        store.dispatch(EnclaveIntent.CreateNewEnclave)
+
+        val payloadJson = """{"ver":1,"exported_at":1765400000,"personas":[{"profile_id":"burner-qr-1","name":"QR Burner","level":2,"derivation_index":6,"active":false,"handle":"qrburner","nip05":"qrburner@iyou.me"}],"removed_profile_ids":[]}"""
+        val envelopeJson = """{"ver":1,"device_did":"did:key:z6MkDevice","exported_at":1765400000,"nonce_b64":"AAAAAAAAAAAAAAAA","ciphertext_b64":"${Base64.getEncoder().encodeToString(payloadJson.toByteArray())}"}"""
+        val payloadB64 = Base64.getUrlEncoder().withoutPadding().encodeToString(envelopeJson.toByteArray())
+        val uri = "iyouhome://manifest-sync?payload=$payloadB64"
+
+        val route = DeepLinkRouter().parse(uri)
+        assertTrue(route is ParsedRoute.ManifestSyncRoute)
+        assertEquals(payloadB64, route.payload)
+
+        store.dispatch(EnclaveIntent.HandleScannedUri(uri))
+
+        val state = store.getState()
+        assertEquals("burner-qr-1", state.availablePersonas.first { it.index == 6L }.profileId)
+        assertEquals("qrburner", state.availablePersonas.first { it.index == 6L }.handle)
+    }
+
+    @Test
+    fun testMockDecryptManifestSyncRoundTripAndGarbageRejection() {
+        val bridge = DeterministicMockDidRustBridge()
+        val payloadJson = """{"ver":1,"exported_at":1765400000,"personas":[{"profile_id":"burner-live-1","name":"Live Burner","level":2,"derivation_index":4,"active":false,"handle":"liveburner","nip05":"liveburner@iyou.me","did_key":"did:key:z6MkLive4","nostr_pubkey_hex":"AB12"}],"removed_profile_ids":["ghost-1"]}"""
+        val envelopeJson = """{"ver":1,"device_did":"did:key:z6MkDeviceRoundTrip","exported_at":1765400000,"nonce_b64":"AAAAAAAAAAAAAAAA","ciphertext_b64":"${Base64.getEncoder().encodeToString(payloadJson.toByteArray())}"}"""
+        val seedBuffer = SecureSeedBuffer(ByteArray(32) { (it * 11 + 5).toByte() })
+
+        val payload = bridge.decryptManifestSync(seedBuffer, envelopeJson)
+        assertEquals(1L, payload.ver)
+        assertEquals(1765400000L, payload.exportedAt)
+        assertEquals(1, payload.personas.size)
+        assertEquals("burner-live-1", payload.personas[0].profileId)
+        assertEquals(4L, payload.personas[0].derivationIndex)
+        assertEquals("did:key:z6MkLive4", payload.personas[0].didKey)
+        assertEquals("ab12", payload.personas[0].nostrPubkeyHex)
+        assertEquals(listOf("ghost-1"), payload.removedProfileIds)
+
+        // Real AES-256-GCM wrong-AAD rejection is covered by the Rust
+        // `test_decrypt_manifest_sync_round_trip_and_wrong_aad_rejection` cargo test;
+        // the mock must still fail closed on garbage envelopes.
+        assertFailsWith<EnclaveError.PairingDecryptionFailed> {
+            bridge.decryptManifestSync(seedBuffer, """{"not":"json"}""")
+        }
+    }
+
+    @Test
+    fun testFlushWireFormatAndRetentionWithUnreachableRelay() = runBlocking {
+        val outbox = FileHomeSyncOutboxStore(tempFile("outbox"))
+        val bridge = DeterministicMockDidRustBridge()
+        val service = DefaultHomeSyncFlushService(outbox, bridge)
+        val item = PendingSyncItem.personaUpdate(
+            derivationIndex = 4,
+            level = 2,
+            did = "did:key:z6MkBurner4",
+            label = "Gaming",
+            handle = "gaming",
+            profileId = "burner-uuid-1"
+        )
+        outbox.enqueueItem(item)
+
+        val result = service.flushOutbox(
+            seed = SecureSeedBuffer(bridge.generateRootSeed()),
+            deviceDerivationIndex = 1L,
+            relayEndpoints = listOf("ws://127.0.0.1:1"),
+            timeoutSeconds = 1.0
+        )
+
+        // No strict ["OK", id, true] acknowledgement: item retained, nothing flushed.
+        assertEquals(0, result.flushedCount)
+        assertEquals(1, result.remainingCount)
+        assertEquals(1, outbox.listPendingItems().size)
+        assertTrue(result.offlinePayloadUri!!.startsWith("iyouhome://sync?delta="))
+
+        // Offline QR carries iyou_home's exact PendingSyncItem content shape.
+        val delta = result.offlinePayloadUri!!.substringAfter("delta=")
+        val bundleJson = String(Base64.getUrlDecoder().decode(delta), Charsets.UTF_8)
+        val content = Json.parseToJsonElement(bundleJson).jsonArray[0].jsonObject
+        assertEquals(item.id, content["item_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("sync_delta", content["type"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("batch", content["item_type"]?.jsonPrimitive?.contentOrNull)
+        assertTrue(!content["device_did"]?.jsonPrimitive?.contentOrNull.isNullOrEmpty())
+        assertTrue(!content["signature"]?.jsonPrimitive?.contentOrNull.isNullOrEmpty())
+        assertEquals(item.createdAtEpoch, content["timestamp"]?.jsonPrimitive?.long)
+        val payload = content["payload"]!!.jsonObject
+        assertEquals("burner-uuid-1", payload["personas"]!!.jsonArray[0].jsonObject["profile_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(0, payload["contacts"]!!.jsonArray.size)
+        assertEquals(SyncItemKind.PERSONA_UPDATE, item.kind)
+    }
+}

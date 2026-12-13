@@ -16,6 +16,7 @@ interface PersonaCacheStore {
     suspend fun updatePersonaLabel(didKey: String, newLabel: String)
     suspend fun updatePersonaProfile(didKey: String, newLabel: String, handle: String?, nip05: String?)
     suspend fun upsertManifestPersonas(incoming: List<Persona>, replaceAll: Boolean = false): List<Persona>
+    suspend fun removePersonas(profileIds: List<String>): List<Persona>
     suspend fun clearCachedPersonas()
 }
 
@@ -28,7 +29,7 @@ data class PersonaCacheEnvelope(
 @Serializable
 data class CachedPersonaItem(
     @SerialName("profile_id")
-    val profileId: String = "persona",
+    val profileId: String = "",
     @SerialName("name")
     val name: String = "",
     @SerialName("level")
@@ -118,10 +119,20 @@ class FilePersonaCacheStore(
         }
 
         for (item in filteredIncoming) {
-            val existingIdx = merged.indexOfFirst { it.didKey == item.didKey || it.index == item.index }
-            if (existingIdx >= 0) {
-                val existing = merged[existingIdx]
-                merged[existingIdx] = Persona(
+            // Match by stable profileId first: a re-indexed burner keeps its
+            // profileId but moves derivation index (and therefore didKey), so
+            // the old tentative slot must be dropped, not duplicated.
+            var targetIdx = merged.indexOfFirst { it.profileId == item.profileId }
+            if (targetIdx >= 0 && merged[targetIdx].index != item.index) {
+                merged.removeAt(targetIdx)
+                targetIdx = -1
+            }
+            if (targetIdx < 0) {
+                targetIdx = merged.indexOfFirst { it.didKey == item.didKey || it.index == item.index }
+            }
+            if (targetIdx >= 0) {
+                val existing = merged[targetIdx]
+                merged[targetIdx] = Persona(
                     level = item.level,
                     index = item.index,
                     didKey = item.didKey,
@@ -131,7 +142,8 @@ class FilePersonaCacheStore(
                     isDependentLeaf = item.isDependentLeaf,
                     nostrPubkeyHex = item.nostrPubkeyHex ?: existing.nostrPubkeyHex,
                     active = item.active,
-                    isSystemReserved = item.isSystemReserved || existing.isSystemReserved
+                    isSystemReserved = item.isSystemReserved || existing.isSystemReserved,
+                    profileId = item.profileId
                 )
             } else {
                 merged.add(item)
@@ -141,6 +153,19 @@ class FilePersonaCacheStore(
         merged.sortBy { it.index }
         saveCachedPersonasInternal(merged)
         merged.toList()
+    }
+
+    /**
+     * Drops Level 2+ personas whose stable `profileId` is listed in a manifest
+     * sync `removed_profile_ids` payload. Level 0 and index 1 are never removed.
+     */
+    override suspend fun removePersonas(profileIds: List<String>): List<Persona> = mutex.withLock {
+        val targets = profileIds.toSet()
+        val current = loadCachedPersonasInternal()
+        if (targets.isEmpty()) return@withLock current
+        val kept = current.filter { !(it.index > 1L && it.level > 0 && targets.contains(it.profileId)) }
+        saveCachedPersonasInternal(kept)
+        kept
     }
 
     override suspend fun clearCachedPersonas(): Unit = mutex.withLock {
@@ -169,7 +194,9 @@ class FilePersonaCacheStore(
                         isDependentLeaf = item.isDependentLeaf,
                         nostrPubkeyHex = item.nostrPubkeyHex,
                         active = item.active,
-                        isSystemReserved = item.isSystemReserved
+                        isSystemReserved = item.isSystemReserved,
+                        profileId = item.profileId.trim().takeIf { it.isNotEmpty() }
+                            ?: Persona.defaultProfileId(item.derivationIndex)
                     )
                 }
             } else {
@@ -195,7 +222,7 @@ class FilePersonaCacheStore(
         val envelope = PersonaCacheEnvelope(
             cachedPersonas = personas.map { p ->
                 CachedPersonaItem(
-                    profileId = if (p.isPublicPersona) "default-persona" else "persona-${p.index}",
+                    profileId = p.profileId,
                     name = p.label,
                     handle = p.handle,
                     nip05 = p.nip05,

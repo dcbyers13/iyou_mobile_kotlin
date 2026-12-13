@@ -100,6 +100,9 @@ data class EnclaveViewState(
     val accentColor: EnclaveAccentColor = EnclaveAccentColor.VIOLET,
     val backgroundImageFilename: String? = null,
     val pendingSyncCount: Int = 0,
+    // Advances only on a fully successful push+pull Sync Now (epoch ms).
+    val lastSyncedAt: Long? = null,
+    val isSyncingOutbox: Boolean = false,
     val offlineSyncQrPayload: String? = null,
     val pendingCredentialImport: CredentialImportProposal? = null,
     val pendingCredentialPresentation: CredentialPresentationRequest? = null,

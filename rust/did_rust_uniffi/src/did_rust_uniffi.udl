@@ -80,7 +80,7 @@ namespace did_rust_uniffi {
     bytes unwrap_seed_with_passphrase(string wrapped_json, string passphrase);
 
     [Throws=DidFfiError]
-    SignedSyncDeltaFfi sign_sync_delta(bytes root_seed, u32 device_derivation_index, string payload_json);
+    SignedSyncDeltaFfi sign_sync_delta(bytes root_seed, u32 device_derivation_index, string item_id, string payload_json, i64 timestamp);
 
     [Throws=DidFfiError]
     string build_sync_delta_relay_event(
@@ -113,6 +113,9 @@ namespace did_rust_uniffi {
 
     [Throws=DidFfiError]
     bytes reconstruct_root_seed_from_shards(sequence<string> shards);
+
+    [Throws=DidFfiError]
+    ManifestSyncPayloadFfi decrypt_manifest_sync(bytes root_seed, string envelope_json);
 };
 
 dictionary SignedSyncDeltaFfi {
@@ -129,6 +132,19 @@ dictionary PairingManifestPersonaFfi {
     boolean active;
     string? handle;
     string? nip05;
+    string? display_name;
+    string? avatar_url;
+    string? banner_url;
+    string? bio;
+    string? did_key;
+    string? nostr_pubkey_hex;
+};
+
+dictionary ManifestSyncPayloadFfi {
+    u32 ver;
+    i64 exported_at;
+    sequence<PairingManifestPersonaFfi> personas;
+    sequence<string> removed_profile_ids;
 };
 
 dictionary PairedVaultManifestFfi {

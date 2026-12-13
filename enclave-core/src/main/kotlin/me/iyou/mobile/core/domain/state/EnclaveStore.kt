@@ -57,6 +57,8 @@ import me.iyou.mobile.core.storage.PersonaCacheStore
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
+import java.util.Base64
+import java.util.UUID
 
 /**
  * Platform-agnostic state machine and business logic orchestrator for the Sovereign Pocket Enclave.
@@ -280,7 +282,7 @@ class EnclaveStore(
                 )
             }
             is EnclaveIntent.RefreshPersonasFromManifest -> {
-                refreshPersonasFromManifestInternal(intent.personas)
+                refreshPersonasFromManifestInternal(intent.personas, intent.removedProfileIds)
             }
             is EnclaveIntent.CreateContextualPersona -> {
                 try {
@@ -301,7 +303,8 @@ class EnclaveStore(
                         label = finalLabel,
                         handle = cleanHandle,
                         nip05 = derivedNip05,
-                        nostrPubkeyHex = derived.nostrPubkeyHex
+                        nostrPubkeyHex = derived.nostrPubkeyHex,
+                        profileId = "burner-${UUID.randomUUID().toString().lowercase()}"
                     )
 
                     val updatedList = _state.value.availablePersonas + newPersona
@@ -612,6 +615,9 @@ class EnclaveStore(
                                 )
                             }
                         }
+                        is ParsedRoute.ManifestSyncRoute -> {
+                            applyManifestSyncPayloadUriInternal(route.payload)
+                        }
                         is ParsedRoute.UnrecognizedRoute -> {
                             _state.value = _state.value.copy(
                                 error = EnclaveError.InvalidChallengeUri("Unrecognized route: ${route.uriString}")
@@ -752,9 +758,11 @@ class EnclaveStore(
                 }
             }
             is EnclaveIntent.FlushHomeSyncOutbox -> {
+                _state.value = _state.value.copy(isSyncingOutbox = true)
                 try {
                     val seed = sessionManager.getUnlockedSeed()
                     val targetHome = _state.value.pairedHomeDeviceDid?.takeIf { it.isNotBlank() } ?: "did:key:z6MkDesktopEnclave"
+                    // Push: drain the signed outbox to iyou_home first.
                     val result = homeSyncFlushService.flushOutbox(
                         seed = seed,
                         deviceDerivationIndex = 1L,
@@ -763,16 +771,69 @@ class EnclaveStore(
                         timeoutSeconds = 4.0
                     )
                     val remaining = homeSyncOutboxStore.listPendingItems().size
-                    _state.value = _state.value.copy(
-                        pendingSyncCount = remaining,
-                        offlineSyncQrPayload = result.offlinePayloadUri,
-                        statusMessage = result.message,
-                        error = null
+
+                    // Pull: fetch the latest kind 30078 manifest sync and reconcile.
+                    val deviceDid = _state.value.availablePersonas.firstOrNull { it.index == 1L }?.didKey
+                        ?: _state.value.activePersona.didKey
+                    val pullOutcome = homeSyncFlushService.pullLatestManifestSync(
+                        seed = seed,
+                        deviceDid = deviceDid,
+                        relayEndpoints = _state.value.relayEndpoints,
+                        timeoutSeconds = 4.0
                     )
+                    var pullFailure: String? = null
+                    var pullApplied = false
+                    when (pullOutcome) {
+                        is me.iyou.mobile.core.network.ManifestPullOutcome.Applied -> {
+                            pullApplied = true
+                            refreshPersonasFromManifestInternal(
+                                pullOutcome.payload.personas,
+                                pullOutcome.payload.removedProfileIds
+                            )
+                        }
+                        is me.iyou.mobile.core.network.ManifestPullOutcome.NoManifest -> Unit
+                        is me.iyou.mobile.core.network.ManifestPullOutcome.Failed -> {
+                            pullFailure = pullOutcome.message
+                        }
+                    }
+
+                    val failedCount = result.remainingCount
+                    val pushPart = when {
+                        failedCount > 0 -> result.message
+                        result.flushedCount > 0 -> result.message
+                        else -> "Outbox empty"
+                    }
+                    if (failedCount == 0 && pullFailure == null) {
+                        // Only a fully successful push+pull advances "Last synced".
+                        val pullPart = if (pullApplied) {
+                            "pulled manifest from iyou_home"
+                        } else {
+                            "no new manifest from iyou_home"
+                        }
+                        _state.value = _state.value.copy(
+                            isSyncingOutbox = false,
+                            lastSyncedAt = System.currentTimeMillis(),
+                            pendingSyncCount = homeSyncOutboxStore.listPendingItems().size,
+                            offlineSyncQrPayload = result.offlinePayloadUri,
+                            statusMessage = "$pushPart · $pullPart",
+                            error = null
+                        )
+                    } else {
+                        val pullPart = pullFailure?.let { "manifest pull failed: $it" } ?: "manifest pull skipped"
+                        _state.value = _state.value.copy(
+                            isSyncingOutbox = false,
+                            pendingSyncCount = remaining,
+                            offlineSyncQrPayload = result.offlinePayloadUri,
+                            statusMessage = "$pushPart · $pullPart (partial sync)"
+                        )
+                    }
                 } catch (e: EnclaveError) {
-                    _state.value = _state.value.copy(error = e)
+                    _state.value = _state.value.copy(isSyncingOutbox = false, error = e)
                 } catch (e: Exception) {
-                    _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Sync flush failed"))
+                    _state.value = _state.value.copy(
+                        isSyncingOutbox = false,
+                        error = EnclaveError.CryptoBridgeFailed(e.message ?: "Sync flush failed")
+                    )
                 }
             }
             is EnclaveIntent.GenerateOfflineSyncQr -> {
@@ -1277,7 +1338,10 @@ class EnclaveStore(
         }
     }
 
-    private suspend fun refreshPersonasFromManifestInternal(manifestPersonas: List<PairingManifestPersona>) {
+    private suspend fun refreshPersonasFromManifestInternal(
+        manifestPersonas: List<PairingManifestPersona>,
+        removedProfileIds: List<String> = emptyList()
+    ) {
         val existingPersonas = try {
             personaCacheStore.loadCachedPersonas().ifEmpty { _state.value.availablePersonas }
         } catch (_: Exception) {
@@ -1289,6 +1353,7 @@ class EnclaveStore(
         for (p in manifestPersonas) {
             if (p.derivationIndex <= 0L || p.level <= 0L) continue // Strictly exclude Level 0
             val (cleanHandle, resolvedNip05) = Persona.sanitizeInboundHandle(p.handle, p.nip05)
+            val manifestProfileId = p.profileId.trim().takeIf { it.isNotEmpty() }
 
             val derived = if (unlockedSeed != null) {
                 try { cryptoBridge.derivePersona(unlockedSeed, p.derivationIndex) } catch (_: Exception) { null }
@@ -1306,30 +1371,73 @@ class EnclaveStore(
                         nip05 = resolvedNip05,
                         isDependentLeaf = false,
                         nostrPubkeyHex = derived.nostrPubkeyHex,
-                        active = p.active
+                        active = p.active,
+                        profileId = manifestProfileId ?: Persona.defaultProfileId(p.derivationIndex)
+                    )
+                )
+            } else if (!p.didKey.isNullOrEmpty()) {
+                // Locked-seed path: retain the persona from manifest-carried
+                // identity instead of dropping newly added/re-indexed burners.
+                val existing = existingPersonas.firstOrNull {
+                    it.index == p.derivationIndex ||
+                        (manifestProfileId != null && it.profileId == manifestProfileId)
+                }
+                val label = p.name.trim().ifEmpty {
+                    existing?.label ?: "Contextual Persona (L${p.derivationIndex})"
+                }
+                incoming.add(
+                    Persona(
+                        level = p.level.toInt(),
+                        index = p.derivationIndex,
+                        didKey = p.didKey,
+                        label = label,
+                        handle = cleanHandle,
+                        nip05 = resolvedNip05,
+                        isDependentLeaf = false,
+                        nostrPubkeyHex = p.nostrPubkeyHex ?: existing?.nostrPubkeyHex,
+                        active = p.active,
+                        profileId = manifestProfileId ?: existing?.profileId
+                            ?: Persona.defaultProfileId(p.derivationIndex)
                     )
                 )
             } else {
-                val existing = existingPersonas.firstOrNull { it.index == p.derivationIndex }
+                val existing = existingPersonas.firstOrNull {
+                    it.index == p.derivationIndex ||
+                        (manifestProfileId != null && it.profileId == manifestProfileId)
+                }
                 if (existing != null) {
                     val label = p.name.trim().ifEmpty { existing.label }
                     incoming.add(
                         existing.copy(
+                            index = p.derivationIndex,
                             label = label,
                             handle = cleanHandle,
                             nip05 = resolvedNip05,
-                            active = p.active
+                            active = p.active,
+                            profileId = manifestProfileId ?: existing.profileId
                         )
                     )
                 }
             }
         }
 
-        if (incoming.isEmpty()) return
-        val refreshed = personaCacheStore.upsertManifestPersonas(incoming, replaceAll = false)
-        val matchingActive = refreshed.firstOrNull {
-            it.didKey == _state.value.activePersona.didKey || it.index == _state.value.activePersona.index
-        } ?: refreshed.firstOrNull { it.isPublicPersona } ?: refreshed.firstOrNull() ?: _state.value.activePersona
+        var refreshed: List<Persona>? = null
+        if (incoming.isNotEmpty()) {
+            refreshed = personaCacheStore.upsertManifestPersonas(incoming, replaceAll = false)
+        }
+        if (removedProfileIds.isNotEmpty()) {
+            refreshed = personaCacheStore.removePersonas(removedProfileIds)
+        }
+        if (refreshed.isNullOrEmpty()) return
+
+        val previousActive = _state.value.activePersona
+        val matchingActive = refreshed.firstOrNull { it.profileId == previousActive.profileId }
+            ?: refreshed.firstOrNull {
+                it.didKey == previousActive.didKey || it.index == previousActive.index
+            }
+            ?: refreshed.firstOrNull { it.isPublicPersona }
+            ?: refreshed.firstOrNull()
+            ?: previousActive
 
         _state.value = _state.value.copy(
             availablePersonas = refreshed,
@@ -1337,6 +1445,55 @@ class EnclaveStore(
             statusMessage = "Personas Refreshed",
             error = null
         )
+    }
+
+    /**
+     * Decodes and applies an offline manifest-sync QR payload
+     * (`iyouhome://manifest-sync?payload=...`): base64/base64url envelope JSON
+     * -> Rust `decryptManifestSync` -> `refreshPersonasFromManifest`.
+     */
+    private suspend fun applyManifestSyncPayloadUriInternal(rawPayload: String) {
+        val envelopeJson = decodeManifestSyncEnvelope(rawPayload)
+        if (envelopeJson == null) {
+            _state.value = _state.value.copy(
+                error = EnclaveError.InvalidChallengeUri("Malformed manifest-sync payload"),
+                statusMessage = "Manifest Sync QR Invalid"
+            )
+            return
+        }
+        try {
+            val seed = sessionManager.getUnlockedSeed()
+            val payload = cryptoBridge.decryptManifestSync(seed, envelopeJson)
+            refreshPersonasFromManifestInternal(payload.personas, payload.removedProfileIds)
+            _state.value = _state.value.copy(
+                statusMessage = "Manifest Sync Applied (${payload.personas.size} persona(s))",
+                error = null
+            )
+        } catch (e: EnclaveError) {
+            _state.value = _state.value.copy(error = e, statusMessage = "Manifest Sync Failed")
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(
+                error = EnclaveError.PairingDecryptionFailed(e.message ?: "Manifest sync failed"),
+                statusMessage = "Manifest Sync Failed"
+            )
+        }
+    }
+
+    companion object {
+        /** Accepts raw envelope JSON or base64/base64url-encoded envelope JSON. */
+        fun decodeManifestSyncEnvelope(rawPayload: String): String? {
+            val trimmed = rawPayload.trim()
+            if (trimmed.isEmpty()) return null
+            if (trimmed.startsWith("{")) return trimmed
+            var base64 = trimmed.replace("-", "+").replace("_", "/")
+            while (base64.length % 4 != 0) base64 += "="
+            val decoded = try {
+                String(Base64.getDecoder().decode(base64), StandardCharsets.UTF_8)
+            } catch (_: Exception) {
+                return null
+            }
+            return decoded.trim().takeIf { it.startsWith("{") }
+        }
     }
 
     private suspend fun importManifestInternal(
@@ -1369,7 +1526,9 @@ class EnclaveStore(
                             nip05 = resolvedNip05,
                             isDependentLeaf = false,
                             nostrPubkeyHex = derived.nostrPubkeyHex,
-                            active = p.active
+                            active = p.active,
+                            profileId = p.profileId.trim().takeIf { it.isNotEmpty() }
+                                ?: Persona.defaultProfileId(p.derivationIndex)
                         )
                     )
                 } catch (_: Exception) {}
@@ -1463,7 +1622,8 @@ class EnclaveStore(
             handle = l1Cached?.handle,
             nip05 = l1Cached?.nip05,
             nostrPubkeyHex = l1Base.nostrPubkeyHex ?: l1Cached?.nostrPubkeyHex,
-            active = l1Cached?.active ?: true
+            active = l1Cached?.active ?: true,
+            profileId = l1Cached?.profileId ?: Persona.defaultProfileId(l1Base.index)
         )
 
         val personas = mutableListOf(l1)
@@ -1484,7 +1644,8 @@ class EnclaveStore(
                             nip05 = cp.nip05,
                             isDependentLeaf = cp.isDependentLeaf,
                             nostrPubkeyHex = derived.nostrPubkeyHex ?: cp.nostrPubkeyHex,
-                            active = cp.active
+                            active = cp.active,
+                            profileId = cp.profileId
                         )
                     )
                 } catch (_: Exception) {}

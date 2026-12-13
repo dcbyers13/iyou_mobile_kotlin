@@ -66,9 +66,72 @@ pub struct PairingManifestPersonaFfi {
     pub level: u32,
     pub derivation_index: u32,
     pub active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nip05: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bio: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub did_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nostr_pubkey_hex: Option<String>,
 }
+
+fn parse_manifest_persona(item: &Value) -> PairingManifestPersonaFfi {
+    let profile_id = item.get("profile_id").or_else(|| item.get("id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let name = item.get("name").or_else(|| item.get("label")).or_else(|| item.get("profile_name")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let level = item.get("level").and_then(|v| v.as_u64()).unwrap_or(2) as u32;
+    let derivation_index = item.get("derivation_index").or_else(|| item.get("index")).and_then(|v| v.as_u64()).unwrap_or(2) as u32;
+    let active = item.get("active").and_then(|v| v.as_bool()).unwrap_or(false);
+    let handle = item.get("handle").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let nip05 = item.get("nip05").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let display_name = item.get("display_name").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let avatar_url = item.get("avatar_url").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let banner_url = item.get("banner_url").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let bio = item.get("bio").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let did_key = item
+        .get("did_key")
+        .or_else(|| item.get("did"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let nostr_pubkey_hex = item
+        .get("nostr_pubkey_hex")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_lowercase());
+    PairingManifestPersonaFfi {
+        profile_id,
+        name,
+        level,
+        derivation_index,
+        active,
+        handle,
+        nip05,
+        display_name,
+        avatar_url,
+        banner_url,
+        bio,
+        did_key,
+        nostr_pubkey_hex,
+    }
+}
+
+/// Inbound desktop -> mobile manifest payload decrypted by `decrypt_manifest_sync`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManifestSyncPayloadFfi {
+    pub ver: u32,
+    pub exported_at: i64,
+    pub personas: Vec<PairingManifestPersonaFfi>,
+    pub removed_profile_ids: Vec<String>,
+}
+
+pub const MANIFEST_SYNC_HKDF_INFO: &[u8] = b"iyou-home/manifest-sync/v1";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairedVaultManifestFfi {
@@ -1051,22 +1114,7 @@ pub fn complete_mobile_pairing(
             let mut personas = Vec::new();
             if let Some(arr) = manifest_val.get("personas").and_then(|v| v.as_array()) {
                 for item in arr {
-                    let profile_id = item.get("profile_id").or_else(|| item.get("id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let name = item.get("name").or_else(|| item.get("label")).or_else(|| item.get("profile_name")).and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let level = item.get("level").and_then(|v| v.as_u64()).unwrap_or(2) as u32;
-                    let derivation_index = item.get("derivation_index").or_else(|| item.get("index")).and_then(|v| v.as_u64()).unwrap_or(2) as u32;
-                    let active = item.get("active").and_then(|v| v.as_bool()).unwrap_or(false);
-                    let handle = item.get("handle").and_then(|v| v.as_str()).map(|s| s.to_string());
-                    let nip05 = item.get("nip05").and_then(|v| v.as_str()).map(|s| s.to_string());
-                    personas.push(PairingManifestPersonaFfi {
-                        profile_id,
-                        name,
-                        level,
-                        derivation_index,
-                        active,
-                        handle,
-                        nip05,
-                    });
+                    personas.push(parse_manifest_persona(item));
                 }
             }
 
@@ -1446,22 +1494,7 @@ pub fn import_vault_backup(
     let mut personas = Vec::new();
     if let Some(arr) = manifest_val.get("personas").and_then(|v| v.as_array()) {
         for item in arr {
-            let profile_id = item.get("profile_id").or_else(|| item.get("id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let name = item.get("name").or_else(|| item.get("label")).and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let level = item.get("level").and_then(|v| v.as_u64()).unwrap_or(2) as u32;
-            let derivation_index = item.get("derivation_index").or_else(|| item.get("index")).and_then(|v| v.as_u64()).unwrap_or(2) as u32;
-            let active = item.get("active").and_then(|v| v.as_bool()).unwrap_or(false);
-            let handle = item.get("handle").and_then(|v| v.as_str()).map(|s| s.to_string());
-            let nip05 = item.get("nip05").and_then(|v| v.as_str()).map(|s| s.to_string());
-            personas.push(PairingManifestPersonaFfi {
-                profile_id,
-                name,
-                level,
-                derivation_index,
-                active,
-                handle,
-                nip05,
-            });
+            personas.push(parse_manifest_persona(item));
         }
     }
 
@@ -1494,11 +1527,21 @@ pub fn import_vault_backup(
 pub fn sign_sync_delta(
     root_seed: Vec<u8>,
     device_derivation_index: u32,
+    item_id: String,
     payload_json: String,
+    timestamp: i64,
 ) -> Result<SignedSyncDeltaFfi, DidFfiError> {
+    let _ = timestamp;
+    if device_derivation_index == 0 {
+        return Err(DidFfiError::RootAnchorRestricted);
+    }
     let root_seed = Zeroizing::new(root_seed);
     if root_seed.len() != 32 {
         return Err(DidFfiError::InvalidSeedLength);
+    }
+    let item_id = item_id.trim();
+    if item_id.is_empty() {
+        return Err(DidFfiError::InvalidPayload);
     }
     let mut seed_arr = Zeroizing::new([0u8; 32]);
     seed_arr.copy_from_slice(&root_seed);
@@ -1508,7 +1551,11 @@ pub fn sign_sync_delta(
     let priv_bytes = Zeroizing::new(priv_bytes);
     let signing_key = SigningKey::from_bytes(&priv_bytes);
 
-    let signature = signing_key.sign(payload_json.trim().as_bytes());
+    // iyou_home verifies the signature over SHA-256("{item_id}\0{payload_json}")
+    // with the device (index-1) Ed25519 key.
+    let signed_message = format!("{}\0{}", item_id, payload_json.trim());
+    let digest: [u8; 32] = Sha256::digest(signed_message.as_bytes()).into();
+    let signature = signing_key.sign(&digest);
     let signature_b58 = bs58::encode(signature.to_bytes()).into_string();
 
     Ok(SignedSyncDeltaFfi {
@@ -1524,29 +1571,44 @@ pub fn build_sync_delta_relay_event(
     target_home_did: String,
     signed_delta_json: String,
 ) -> Result<String, DidFfiError> {
+    if device_derivation_index == 0 {
+        return Err(DidFfiError::RootAnchorRestricted);
+    }
     let root_seed = Zeroizing::new(root_seed);
     if root_seed.len() != 32 {
         return Err(DidFfiError::InvalidSeedLength);
     }
+    let mut seed_arr = Zeroizing::new([0u8; 32]);
+    seed_arr.copy_from_slice(&root_seed);
 
-    let hk = Hkdf::<Sha256>::new(Some(b"iyou-sync-nostr-event/v1"), &root_seed);
-    let mut secp_bytes = Zeroizing::new([0u8; 32]);
-    let info = format!("device-index:{}", device_derivation_index);
-    hk.expand(info.as_bytes(), secp_bytes.as_mut_slice())
-        .map_err(|_| DidFfiError::InternalError)?;
-    let signing_key = SecpSigningKey::from_bytes(secp_bytes.as_slice())
-        .unwrap_or_else(|_| SecpSigningKey::random(&mut rand::rngs::OsRng));
+    // Deterministic device nostr key via `did_rust` (same derivation as personas);
+    // never fall back to a random key, which would silently change the pubkey.
+    let (pubkey_hex, secp_priv_bytes) =
+        did_rust::crypto::derive_nostr_keypair(&seed_arr, device_derivation_index)
+            .map_err(|_| DidFfiError::DerivationFailed)?;
+    let secp_priv_bytes = Zeroizing::new(secp_priv_bytes);
+    let signing_key = SecpSigningKey::from_bytes(secp_priv_bytes.as_slice())
+        .map_err(|_| DidFfiError::DerivationFailed)?;
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
 
-    let pubkey_hex = hex::encode(signing_key.verifying_key().to_bytes());
     let content = signed_delta_json.trim().to_string();
+    let device_did = serde_json::from_str::<Value>(&content)
+        .ok()
+        .and_then(|v| v.get("device_did").and_then(|d| d.as_str()).map(|s| s.to_string()))
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| {
+            did_rust::crypto::derive_ed25519_did(&seed_arr, device_derivation_index)
+                .map(|(did, _)| did)
+                .unwrap_or_default()
+        });
 
     let tags = vec![
         vec!["t".to_string(), "iyou-sync-delta".to_string()],
+        vec!["d".to_string(), device_did.trim().to_string()],
         vec!["p".to_string(), target_home_did.trim().to_string()],
     ];
 
@@ -1579,6 +1641,85 @@ pub fn build_sync_delta_relay_event(
     });
 
     serde_json::to_string(&event).map_err(|_| DidFfiError::InternalError)
+}
+
+/// Decrypt an inbound `iyou_home` manifest-sync envelope.
+///
+/// Wire: `ManifestSyncEnvelope { ver, device_did, exported_at, nonce_b64, ciphertext_b64 }`.
+/// Key: HKDF-SHA256(ikm = root_seed, salt = None, info = `b"iyou-home/manifest-sync/v1"`).
+/// AAD: `"{device_did}\0iyou-home-manifest-sync\0{exported_at}"` (binds the envelope
+/// to this device and its export instant; tampering with either fails decryption).
+pub fn decrypt_manifest_sync(
+    root_seed: Vec<u8>,
+    envelope_json: String,
+) -> Result<ManifestSyncPayloadFfi, DidFfiError> {
+    let root_seed = Zeroizing::new(root_seed);
+    if root_seed.len() != 32 {
+        return Err(DidFfiError::InvalidSeedLength);
+    }
+    let envelope: Value =
+        serde_json::from_str(envelope_json.trim()).map_err(|_| DidFfiError::InvalidPayload)?;
+    let device_did = envelope
+        .get("device_did")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or(DidFfiError::InvalidPayload)?;
+    let exported_at = envelope
+        .get("exported_at")
+        .and_then(|v| v.as_i64())
+        .ok_or(DidFfiError::InvalidPayload)?;
+    let nonce_b64 = envelope
+        .get("nonce_b64")
+        .and_then(|v| v.as_str())
+        .ok_or(DidFfiError::InvalidPayload)?;
+    let ciphertext_b64 = envelope
+        .get("ciphertext_b64")
+        .and_then(|v| v.as_str())
+        .ok_or(DidFfiError::InvalidPayload)?;
+    let nonce_bytes = base64.decode(nonce_b64).map_err(|_| DidFfiError::InvalidPayload)?;
+    if nonce_bytes.len() != 12 {
+        return Err(DidFfiError::InvalidPayload);
+    }
+    let ciphertext = base64.decode(ciphertext_b64).map_err(|_| DidFfiError::InvalidPayload)?;
+
+    let hk = Hkdf::<Sha256>::new(None, &root_seed);
+    let mut key = Zeroizing::new([0u8; 32]);
+    hk.expand(MANIFEST_SYNC_HKDF_INFO, key.as_mut_slice())
+        .map_err(|_| DidFfiError::InternalError)?;
+    let cipher = Aes256Gcm::new_from_slice(key.as_slice()).map_err(|_| DidFfiError::InternalError)?;
+    let aad = format!("{}\0iyou-home-manifest-sync\0{}", device_did, exported_at);
+    let decrypted = cipher
+        .decrypt(Nonce::from_slice(&nonce_bytes), Payload { msg: &ciphertext, aad: aad.as_bytes() })
+        .map_err(|_| DidFfiError::DecryptionFailed)?;
+
+    let payload: Value =
+        serde_json::from_slice(&decrypted).map_err(|_| DidFfiError::InvalidPayload)?;
+    let ver = payload.get("ver").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
+    let payload_exported_at = payload.get("exported_at").and_then(|v| v.as_i64()).unwrap_or(exported_at);
+    let mut personas = Vec::new();
+    if let Some(arr) = payload.get("personas").and_then(|v| v.as_array()) {
+        for item in arr {
+            personas.push(parse_manifest_persona(item));
+        }
+    }
+    let mut removed_profile_ids = Vec::new();
+    if let Some(arr) = payload.get("removed_profile_ids").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Some(s) = item.as_str() {
+                let trimmed = s.trim();
+                if !trimmed.is_empty() {
+                    removed_profile_ids.push(trimmed.to_string());
+                }
+            }
+        }
+    }
+    Ok(ManifestSyncPayloadFfi {
+        ver,
+        exported_at: payload_exported_at,
+        personas,
+        removed_profile_ids,
+    })
 }
 
 pub fn sign_credential_presentation(
@@ -2237,26 +2378,151 @@ mod tests {
     #[test]
     fn test_sign_sync_delta_and_relay_event() {
         let seed = generate_root_seed();
-        let payload = r#"{"kind":"persona_update","label":"Gaming"}"#;
-        let signed = sign_sync_delta(seed.clone(), 1, payload.to_string())
+        let payload = r#"{"personas":[{"profile_id":"burner-1","name":"Gaming","level":2,"derivation_index":2,"active":false}]}"#;
+        let item_id = "sync-item-1".to_string();
+        let signed = sign_sync_delta(seed.clone(), 1, item_id.clone(), payload.to_string(), 1765400000)
             .expect("sign_sync_delta must succeed");
 
         assert!(signed.device_did.starts_with("did:key:z6Mk"));
         assert_eq!(signed.payload_json, payload);
         assert!(!signed.signature_b58.is_empty());
 
-        let signed_json = serde_json::to_string(&signed).unwrap();
+        // Signature must verify as Ed25519 over SHA-256("{item_id}\0{payload_json}"),
+        // matching iyou_home's verify_sync_item_signature primary branch.
+        let mut seed_arr = [0u8; 32];
+        seed_arr.copy_from_slice(&seed);
+        let (_, priv_bytes) = did_rust::crypto::derive_ed25519_did(&seed_arr, 1).unwrap();
+        let verifying = SigningKey::from_bytes(&priv_bytes).verifying_key();
+        let sig_bytes = bs58::decode(&signed.signature_b58).into_vec().unwrap();
+        let mut sig_arr = [0u8; 64];
+        sig_arr.copy_from_slice(&sig_bytes);
+        let digest: [u8; 32] = Sha256::digest(format!("{}\0{}", item_id, payload).as_bytes()).into();
+        assert!(verifying.verify(&digest, &Signature::from_bytes(&sig_arr)).is_ok());
+
+        // Level 0 device index is air-gap restricted from sync signing.
+        assert!(matches!(
+            sign_sync_delta(seed.clone(), 0, item_id.clone(), payload.to_string(), 1765400000),
+            Err(DidFfiError::RootAnchorRestricted)
+        ));
+
+        let content_json = serde_json::json!({
+            "item_id": item_id,
+            "type": "sync_delta",
+            "device_did": signed.device_did.clone(),
+            "item_type": "batch",
+            "payload": serde_json::from_str::<Value>(payload).unwrap(),
+            "signature": signed.signature_b58.clone(),
+            "timestamp": 1765400000u64,
+        });
         let event_json = build_sync_delta_relay_event(
-            seed,
+            seed.clone(),
             1,
             "did:key:z6MkTargetHome".to_string(),
-            signed_json,
+            content_json.to_string(),
         )
         .expect("build_sync_delta_relay_event must succeed");
 
         assert!(event_json.contains("\"kind\":24133"));
         assert!(event_json.contains("\"iyou-sync-delta\""));
         assert!(event_json.contains("did:key:z6MkTargetHome"));
+        assert!(event_json.contains(&signed.device_did));
+
+        // Event pubkey must be the deterministic did_rust nostr keypair for index 1.
+        let (expected_pubkey, _) = did_rust::crypto::derive_nostr_keypair(&seed_arr, 1).unwrap();
+        let event_val: Value = serde_json::from_str(&event_json).unwrap();
+        assert_eq!(event_val["pubkey"].as_str().unwrap(), expected_pubkey);
+        let tags = event_val["tags"].as_array().unwrap();
+        assert_eq!(tags[0], json!(["t", "iyou-sync-delta"]));
+        assert_eq!(tags[1], json!(["d", signed.device_did]));
+        assert_eq!(tags[2], json!(["p", "did:key:z6MkTargetHome"]));
+    }
+
+    fn encrypt_manifest_sync_envelope(
+        seed: &[u8],
+        device_did: &str,
+        exported_at: i64,
+        payload: &Value,
+    ) -> String {
+        let hk = Hkdf::<Sha256>::new(None, seed);
+        let mut key = [0u8; 32];
+        hk.expand(MANIFEST_SYNC_HKDF_INFO, &mut key).unwrap();
+        let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
+        let mut nonce_bytes = [0u8; 12];
+        rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
+        let aad = format!("{}\0iyou-home-manifest-sync\0{}", device_did, exported_at);
+        let plaintext = serde_json::to_vec(payload).unwrap();
+        let ciphertext = cipher
+            .encrypt(
+                Nonce::from_slice(&nonce_bytes),
+                Payload { msg: &plaintext, aad: aad.as_bytes() },
+            )
+            .unwrap();
+        serde_json::json!({
+            "ver": 1,
+            "device_did": device_did,
+            "exported_at": exported_at,
+            "nonce_b64": base64.encode(nonce_bytes),
+            "ciphertext_b64": base64.encode(ciphertext),
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn test_decrypt_manifest_sync_round_trip_and_wrong_aad_rejection() {
+        let seed = generate_root_seed();
+        let device_did = "did:key:z6MkDevice1";
+        let exported_at: i64 = 1765400000;
+        let payload = json!({
+            "ver": 1,
+            "exported_at": exported_at,
+            "personas": [{
+                "profile_id": "burner-uuid-1",
+                "name": "Gaming",
+                "level": 2,
+                "derivation_index": 4,
+                "active": false,
+                "handle": "gaming",
+                "nip05": "gaming@iyou.me",
+                "display_name": "Gaming Display",
+                "avatar_url": "https://cdn.example/avatar.png",
+                "banner_url": "https://cdn.example/banner.png",
+                "bio": "field notes",
+                "did_key": "did:key:z6MkReindexed4",
+                "nostr_pubkey_hex": "AB12CD"
+            }],
+            "removed_profile_ids": ["ghost-uuid"]
+        });
+        let envelope = encrypt_manifest_sync_envelope(&seed, device_did, exported_at, &payload);
+
+        let decrypted = decrypt_manifest_sync(seed.clone(), envelope.clone())
+            .expect("decrypt_manifest_sync must succeed");
+        assert_eq!(decrypted.ver, 1);
+        assert_eq!(decrypted.exported_at, exported_at);
+        assert_eq!(decrypted.personas.len(), 1);
+        assert_eq!(decrypted.personas[0].profile_id, "burner-uuid-1");
+        assert_eq!(decrypted.personas[0].derivation_index, 4);
+        assert_eq!(decrypted.personas[0].display_name.as_deref(), Some("Gaming Display"));
+        assert_eq!(decrypted.personas[0].avatar_url.as_deref(), Some("https://cdn.example/avatar.png"));
+        assert_eq!(decrypted.personas[0].banner_url.as_deref(), Some("https://cdn.example/banner.png"));
+        assert_eq!(decrypted.personas[0].bio.as_deref(), Some("field notes"));
+        assert_eq!(decrypted.personas[0].did_key.as_deref(), Some("did:key:z6MkReindexed4"));
+        assert_eq!(decrypted.personas[0].nostr_pubkey_hex.as_deref(), Some("ab12cd"));
+        assert_eq!(decrypted.removed_profile_ids, vec!["ghost-uuid".to_string()]);
+
+        // Tampering with the AAD-bound exported_at must fail closed.
+        let mut tampered: Value = serde_json::from_str(&envelope).unwrap();
+        tampered["exported_at"] = json!(exported_at + 1);
+        assert!(matches!(
+            decrypt_manifest_sync(seed.clone(), tampered.to_string()),
+            Err(DidFfiError::DecryptionFailed)
+        ));
+
+        // Wrong seed must also fail closed.
+        let wrong_seed = generate_root_seed();
+        assert!(matches!(
+            decrypt_manifest_sync(wrong_seed, envelope),
+            Err(DidFfiError::DecryptionFailed)
+        ));
     }
 
     #[test]

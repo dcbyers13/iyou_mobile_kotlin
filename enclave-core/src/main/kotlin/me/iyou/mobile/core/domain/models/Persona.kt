@@ -26,7 +26,13 @@ data class Persona(
     val nostrPubkeyHex: String? = null,
     val active: Boolean = true,
     @SerialName("is_system_reserved")
-    val isSystemReserved: Boolean = false
+    val isSystemReserved: Boolean = false,
+    /**
+     * Stable persona identity (`profile_id` on the wire). Unlike `didKey`, this
+     * survives `iyou_home` re-indexing a colliding burner to a new derivation
+     * index, so manifest reconciliation keys on it first.
+     */
+    val profileId: String = defaultProfileId(index)
 ) {
     val id: String get() = didKey
 
@@ -48,6 +54,13 @@ data class Persona(
         }
 
     companion object {
+        /** Default stable `profileId` when a caller does not supply one. */
+        fun defaultProfileId(index: Long): String = when (index) {
+            0L -> "anchor"
+            1L -> "primary"
+            else -> "persona-$index"
+        }
+
         /** Canonical RFC-006 handle regex: 3 to 30 ASCII letters, digits, underscores, or hyphens. */
         const val HANDLE_PATTERN = "^[a-zA-Z0-9_-]{3,30}$"
         private val handleRegex = Regex(HANDLE_PATTERN)

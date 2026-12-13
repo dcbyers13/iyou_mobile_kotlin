@@ -34,8 +34,12 @@ import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
 import me.iyou.mobile.core.domain.state.EnclaveIntent
 import me.iyou.mobile.core.domain.state.EnclaveViewState
 import me.iyou.mobile.core.domain.state.GraceWindowDuration
+import me.iyou.mobile.core.domain.state.RelayStatus
 import me.iyou.mobile.ui.components.QRCodeView
 import me.iyou.mobile.ui.theme.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun SettingsDialog(
@@ -468,6 +472,57 @@ fun SettingsDialog(
                             }
                         }
 
+                        // Sync status and timestamps
+                        state.lastSyncedAt?.let { lastSynced ->
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Schedule, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Last synced: ${
+                                        SimpleDateFormat("h:mm a", Locale.US).format(Date(lastSynced))
+                                    }",
+                                    color = colors.textSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+
+                        if (state.relayStatus is RelayStatus.Offline) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.WifiOff, contentDescription = null, tint = RoseRed, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Relays unreachable (offline)",
+                                    color = RoseRed,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        state.statusMessage?.takeIf { it.isNotEmpty() }?.let { syncStatus ->
+                            val isPartial = syncStatus.contains("partial", ignoreCase = true) ||
+                                syncStatus.contains("failed", ignoreCase = true)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    if (isPartial) Icons.Default.Warning else Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = if (isPartial) RoseRed else EmeraldGreen,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = syncStatus,
+                                    color = if (isPartial) RoseRed else EmeraldGreen,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.semantics { contentDescription = "Sync status: $syncStatus" }
+                                )
+                            }
+                        }
+
                         Spacer(modifier = Modifier.height(14.dp))
 
                         Row(
@@ -476,15 +531,24 @@ fun SettingsDialog(
                         ) {
                             Button(
                                 onClick = { onIntent(EnclaveIntent.FlushHomeSyncOutbox) },
+                                enabled = !state.isSyncingOutbox,
                                 modifier = Modifier
                                     .weight(1f)
                                     .semantics { contentDescription = "Sync now via Nostr relay" },
                                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                if (state.isSyncingOutbox) {
+                                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp))
+                                } else {
+                                    Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Sync Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (state.isSyncingOutbox) "Syncing with Relays..." else "Sync Now",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
 
                             OutlinedButton(

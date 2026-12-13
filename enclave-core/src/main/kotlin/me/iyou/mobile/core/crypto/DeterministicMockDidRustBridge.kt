@@ -263,18 +263,71 @@ class DeterministicMockDidRustBridge : DidRustBridge {
     override fun signSyncDelta(
         rootSeed: SecureSeedBuffer,
         deviceDerivationIndex: Long,
-        payloadJson: String
+        itemId: String,
+        payloadJson: String,
+        timestamp: Long
     ): SignedSyncDelta {
         if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        if (deviceDerivationIndex == 0L) throw EnclaveError.RootAnchorRestricted
         val seedBytes = rootSeed.copyBytes()
         val shortHex = seedBytes.take(4).joinToString("") { "%02x".format(it) }
         val deviceDid = "did:key:z6Mk${shortHex}dev${deviceDerivationIndex}"
-        val sig = "zMockSyncSig" + Base64.getUrlEncoder().withoutPadding().encodeToString(payloadJson.trim().toByteArray())
         return SignedSyncDelta(
             deviceDid = deviceDid,
             payloadJson = payloadJson.trim(),
-            signatureB58 = sig
+            signatureB58 = "mockSigB58${shortHex}_${itemId.trim()}_$timestamp"
         )
+    }
+
+    /**
+     * Mock manifest-sync decryptor: treats `ciphertext_b64` as a base64-encoded
+     * plaintext `ManifestSyncPayload` JSON so headless tests can exercise the
+     * pull/QR apply path. Real AES-256-GCM decryption is Rust-only.
+     */
+    override fun decryptManifestSync(rootSeed: SecureSeedBuffer, envelopeJson: String): ManifestSyncPayload {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        try {
+            val envelope = Json.parseToJsonElement(envelopeJson.trim()).jsonObject
+            val ctB64 = envelope["ciphertext_b64"]?.jsonPrimitive?.content
+                ?: throw EnclaveError.PairingDecryptionFailed("Mock manifest-sync decryption failed")
+            val payloadBytes = try {
+                Base64.getDecoder().decode(ctB64)
+            } catch (_: Exception) {
+                Base64.getUrlDecoder().decode(ctB64)
+            }
+            val payload = Json.parseToJsonElement(String(payloadBytes, Charsets.UTF_8)).jsonObject
+            val personas = payload["personas"]?.jsonArray?.map { element ->
+                val item = element.jsonObject
+                fun str(key: String): String? = item[key]?.jsonPrimitive?.content
+                PairingManifestPersona(
+                    profileId = str("profile_id") ?: str("id") ?: "",
+                    name = str("name") ?: str("label") ?: str("profile_name") ?: "",
+                    level = item["level"]?.jsonPrimitive?.long ?: 2L,
+                    derivationIndex = item["derivation_index"]?.jsonPrimitive?.long
+                        ?: item["index"]?.jsonPrimitive?.long ?: 2L,
+                    active = item["active"]?.jsonPrimitive?.boolean ?: false,
+                    handle = str("handle"),
+                    nip05 = str("nip05"),
+                    displayName = str("display_name"),
+                    avatarUrl = str("avatar_url"),
+                    bannerUrl = str("banner_url"),
+                    bio = str("bio"),
+                    didKey = str("did_key") ?: str("did"),
+                    nostrPubkeyHex = str("nostr_pubkey_hex")?.lowercase()
+                )
+            } ?: emptyList()
+            return ManifestSyncPayload(
+                ver = payload["ver"]?.jsonPrimitive?.long ?: 1L,
+                exportedAt = payload["exported_at"]?.jsonPrimitive?.long ?: 0L,
+                personas = personas,
+                removedProfileIds = payload["removed_profile_ids"]?.jsonArray
+                    ?.map { it.jsonPrimitive.content } ?: emptyList()
+            )
+        } catch (e: EnclaveError) {
+            throw e
+        } catch (_: Exception) {
+            throw EnclaveError.PairingDecryptionFailed("Mock manifest-sync decryption failed")
+        }
     }
 
     override fun buildSyncDeltaRelayEvent(
@@ -285,8 +338,13 @@ class DeterministicMockDidRustBridge : DidRustBridge {
     ): String {
         if (!rootSeed.isValid) throw EnclaveError.SessionLocked
         val now = System.currentTimeMillis() / 1000
+        val deviceDid = try {
+            Json.parseToJsonElement(signedDeltaJson.trim()).jsonObject["device_did"]?.jsonPrimitive?.content ?: ""
+        } catch (_: Exception) {
+            ""
+        }
         val escaped = signedDeltaJson.replace("\"", "\\\"").replace("\n", "")
-        return """{"id":"mock-sync-event-id","pubkey":"mock-pubkey-hex","created_at":$now,"kind":24133,"tags":[["t","iyou-sync-delta"],["p","$targetHomeDid"]],"content":"$escaped","sig":"mock-sig"}"""
+        return """{"id":"mock-sync-event-id","pubkey":"mock-pubkey-hex","created_at":$now,"kind":24133,"tags":[["t","iyou-sync-delta"],["d","$deviceDid"],["p","$targetHomeDid"]],"content":"$escaped","sig":"mock-sig"}"""
     }
 
     override fun signCredentialPresentation(

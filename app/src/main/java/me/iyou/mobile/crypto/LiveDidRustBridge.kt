@@ -2,6 +2,7 @@ package me.iyou.mobile.crypto
 
 import kotlinx.serialization.json.Json
 import me.iyou.mobile.core.crypto.DidRustBridge
+import me.iyou.mobile.core.crypto.ManifestSyncPayload
 import me.iyou.mobile.core.crypto.MobilePairingSession
 import me.iyou.mobile.core.crypto.PairedVaultManifest
 import me.iyou.mobile.core.crypto.PairingManifestPersona
@@ -208,7 +209,13 @@ class LiveDidRustBridge : DidRustBridge {
                         derivationIndex = it.derivationIndex.toLong(),
                         active = it.active,
                         handle = it.handle,
-                        nip05 = it.nip05
+                        nip05 = it.nip05,
+                        displayName = it.displayName,
+                        avatarUrl = it.avatarUrl,
+                        bannerUrl = it.bannerUrl,
+                        bio = it.bio,
+                        didKey = it.didKey,
+                        nostrPubkeyHex = it.nostrPubkeyHex
                     )
                 },
                 contactsJson = ffiManifest.contactsJson,
@@ -298,7 +305,13 @@ class LiveDidRustBridge : DidRustBridge {
                         derivationIndex = it.derivationIndex.toLong(),
                         active = it.active,
                         handle = it.handle,
-                        nip05 = it.nip05
+                        nip05 = it.nip05,
+                        displayName = it.displayName,
+                        avatarUrl = it.avatarUrl,
+                        bannerUrl = it.bannerUrl,
+                        bio = it.bio,
+                        didKey = it.didKey,
+                        nostrPubkeyHex = it.nostrPubkeyHex
                     )
                 },
                 contactsJson = ffiManifest.contactsJson,
@@ -328,22 +341,64 @@ class LiveDidRustBridge : DidRustBridge {
     override fun signSyncDelta(
         rootSeed: SecureSeedBuffer,
         deviceDerivationIndex: Long,
-        payloadJson: String
+        itemId: String,
+        payloadJson: String,
+        timestamp: Long
     ): SignedSyncDelta {
         if (!rootSeed.isValid) throw EnclaveError.SessionLocked
         return try {
             val ffiSigned = uniffi.did_rust_uniffi.signSyncDelta(
                 rootSeed = rootSeed.copyBytes(),
                 deviceDerivationIndex = deviceDerivationIndex.toUInt(),
-                payloadJson = payloadJson
+                itemId = itemId,
+                payloadJson = payloadJson,
+                timestamp = timestamp
             )
             SignedSyncDelta(
                 deviceDid = ffiSigned.deviceDid,
                 payloadJson = ffiSigned.payloadJson,
                 signatureB58 = ffiSigned.signatureB58
             )
+        } catch (e: DidFfiException.RootAnchorRestricted) {
+            throw EnclaveError.RootAnchorRestricted
         } catch (e: DidFfiException) {
             throw EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to sign sync delta")
+        }
+    }
+
+    override fun decryptManifestSync(rootSeed: SecureSeedBuffer, envelopeJson: String): ManifestSyncPayload {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        return try {
+            val ffiPayload = uniffi.did_rust_uniffi.decryptManifestSync(
+                rootSeed = rootSeed.copyBytes(),
+                envelopeJson = envelopeJson
+            )
+            ManifestSyncPayload(
+                ver = ffiPayload.ver.toLong(),
+                exportedAt = ffiPayload.exportedAt,
+                personas = ffiPayload.personas.map {
+                    PairingManifestPersona(
+                        profileId = it.profileId,
+                        name = it.name,
+                        level = it.level.toLong(),
+                        derivationIndex = it.derivationIndex.toLong(),
+                        active = it.active,
+                        handle = it.handle,
+                        nip05 = it.nip05,
+                        displayName = it.displayName,
+                        avatarUrl = it.avatarUrl,
+                        bannerUrl = it.bannerUrl,
+                        bio = it.bio,
+                        didKey = it.didKey,
+                        nostrPubkeyHex = it.nostrPubkeyHex
+                    )
+                },
+                removedProfileIds = ffiPayload.removedProfileIds
+            )
+        } catch (e: DidFfiException.DecryptionFailed) {
+            throw EnclaveError.PairingDecryptionFailed("Manifest sync decryption failed")
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Decrypt manifest sync failed")
         }
     }
 

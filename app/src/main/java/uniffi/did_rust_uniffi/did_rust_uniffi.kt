@@ -759,6 +759,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -786,6 +788,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_complete_mobile_pairing(`sessionId`: RustBuffer.ByValue,`desktopX25519PubHex`: RustBuffer.ByValue,`desktopNonceHex`: RustBuffer.ByValue,`deviceDid`: RustBuffer.ByValue,`sealedPayload`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_did_rust_uniffi_fn_func_decrypt_manifest_sync(`rootSeed`: RustBuffer.ByValue,`envelopeJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_decrypt_pairing_payload(`payloadUri`: RustBuffer.ByValue,`passphraseOrPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_derive_persona(`rootSeed`: RustBuffer.ByValue,`derivationIndex`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -810,7 +814,7 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_sign_oob_challenge_vp(`rootSeed`: RustBuffer.ByValue,`derivationIndex`: Int,`challengeUuid`: RustBuffer.ByValue,`idpOrigin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_did_rust_uniffi_fn_func_sign_sync_delta(`rootSeed`: RustBuffer.ByValue,`deviceDerivationIndex`: Int,`payloadJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_did_rust_uniffi_fn_func_sign_sync_delta(`rootSeed`: RustBuffer.ByValue,`deviceDerivationIndex`: Int,`itemId`: RustBuffer.ByValue,`payloadJson`: RustBuffer.ByValue,`timestamp`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_split_root_seed_shards(`rootSeed`: RustBuffer.ByValue,`guardianDids`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -946,6 +950,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_did_rust_uniffi_checksum_func_complete_mobile_pairing(
     ): Short
+    fun uniffi_did_rust_uniffi_checksum_func_decrypt_manifest_sync(
+    ): Short
     fun uniffi_did_rust_uniffi_checksum_func_decrypt_pairing_payload(
     ): Short
     fun uniffi_did_rust_uniffi_checksum_func_derive_persona(
@@ -1017,6 +1023,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_did_rust_uniffi_checksum_func_complete_mobile_pairing() != 15058.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_did_rust_uniffi_checksum_func_decrypt_manifest_sync() != 52660.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_did_rust_uniffi_checksum_func_decrypt_pairing_payload() != 31607.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1053,7 +1062,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_did_rust_uniffi_checksum_func_sign_oob_challenge_vp() != 40921.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_did_rust_uniffi_checksum_func_sign_sync_delta() != 41672.toShort()) {
+    if (lib.uniffi_did_rust_uniffi_checksum_func_sign_sync_delta() != 7019.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_did_rust_uniffi_checksum_func_split_root_seed_shards() != 61844.toShort()) {
@@ -1353,6 +1362,46 @@ public object FfiConverterTypeDerivedPersonaFfi: FfiConverterRustBuffer<DerivedP
 
 
 
+data class ManifestSyncPayloadFfi (
+    var `ver`: kotlin.UInt, 
+    var `exportedAt`: kotlin.Long, 
+    var `personas`: List<PairingManifestPersonaFfi>, 
+    var `removedProfileIds`: List<kotlin.String>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeManifestSyncPayloadFfi: FfiConverterRustBuffer<ManifestSyncPayloadFfi> {
+    override fun read(buf: ByteBuffer): ManifestSyncPayloadFfi {
+        return ManifestSyncPayloadFfi(
+            FfiConverterUInt.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterSequenceTypePairingManifestPersonaFfi.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ManifestSyncPayloadFfi) = (
+            FfiConverterUInt.allocationSize(value.`ver`) +
+            FfiConverterLong.allocationSize(value.`exportedAt`) +
+            FfiConverterSequenceTypePairingManifestPersonaFfi.allocationSize(value.`personas`) +
+            FfiConverterSequenceString.allocationSize(value.`removedProfileIds`)
+    )
+
+    override fun write(value: ManifestSyncPayloadFfi, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`ver`, buf)
+            FfiConverterLong.write(value.`exportedAt`, buf)
+            FfiConverterSequenceTypePairingManifestPersonaFfi.write(value.`personas`, buf)
+            FfiConverterSequenceString.write(value.`removedProfileIds`, buf)
+    }
+}
+
+
+
 data class MobilePairingSessionFfi (
     var `sessionId`: kotlin.String, 
     var `mobileX25519PubHex`: kotlin.String, 
@@ -1436,7 +1485,13 @@ data class PairingManifestPersonaFfi (
     var `derivationIndex`: kotlin.UInt, 
     var `active`: kotlin.Boolean, 
     var `handle`: kotlin.String?, 
-    var `nip05`: kotlin.String?
+    var `nip05`: kotlin.String?, 
+    var `displayName`: kotlin.String?, 
+    var `avatarUrl`: kotlin.String?, 
+    var `bannerUrl`: kotlin.String?, 
+    var `bio`: kotlin.String?, 
+    var `didKey`: kotlin.String?, 
+    var `nostrPubkeyHex`: kotlin.String?
 ) {
     
     companion object
@@ -1455,6 +1510,12 @@ public object FfiConverterTypePairingManifestPersonaFfi: FfiConverterRustBuffer<
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -1465,7 +1526,13 @@ public object FfiConverterTypePairingManifestPersonaFfi: FfiConverterRustBuffer<
             FfiConverterUInt.allocationSize(value.`derivationIndex`) +
             FfiConverterBoolean.allocationSize(value.`active`) +
             FfiConverterOptionalString.allocationSize(value.`handle`) +
-            FfiConverterOptionalString.allocationSize(value.`nip05`)
+            FfiConverterOptionalString.allocationSize(value.`nip05`) +
+            FfiConverterOptionalString.allocationSize(value.`displayName`) +
+            FfiConverterOptionalString.allocationSize(value.`avatarUrl`) +
+            FfiConverterOptionalString.allocationSize(value.`bannerUrl`) +
+            FfiConverterOptionalString.allocationSize(value.`bio`) +
+            FfiConverterOptionalString.allocationSize(value.`didKey`) +
+            FfiConverterOptionalString.allocationSize(value.`nostrPubkeyHex`)
     )
 
     override fun write(value: PairingManifestPersonaFfi, buf: ByteBuffer) {
@@ -1476,6 +1543,12 @@ public object FfiConverterTypePairingManifestPersonaFfi: FfiConverterRustBuffer<
             FfiConverterBoolean.write(value.`active`, buf)
             FfiConverterOptionalString.write(value.`handle`, buf)
             FfiConverterOptionalString.write(value.`nip05`, buf)
+            FfiConverterOptionalString.write(value.`displayName`, buf)
+            FfiConverterOptionalString.write(value.`avatarUrl`, buf)
+            FfiConverterOptionalString.write(value.`bannerUrl`, buf)
+            FfiConverterOptionalString.write(value.`bio`, buf)
+            FfiConverterOptionalString.write(value.`didKey`, buf)
+            FfiConverterOptionalString.write(value.`nostrPubkeyHex`, buf)
     }
 }
 
@@ -1883,6 +1956,16 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
     }
     
 
+    @Throws(DidFfiException::class) fun `decryptManifestSync`(`rootSeed`: kotlin.ByteArray, `envelopeJson`: kotlin.String): ManifestSyncPayloadFfi {
+            return FfiConverterTypeManifestSyncPayloadFfi.lift(
+    uniffiRustCallWithError(DidFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_did_rust_uniffi_fn_func_decrypt_manifest_sync(
+        FfiConverterByteArray.lower(`rootSeed`),FfiConverterString.lower(`envelopeJson`),_status)
+}
+    )
+    }
+    
+
     @Throws(DidFfiException::class) fun `decryptPairingPayload`(`payloadUri`: kotlin.String, `passphraseOrPin`: kotlin.String): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     uniffiRustCallWithError(DidFfiException) { _status ->
@@ -2002,11 +2085,11 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
     }
     
 
-    @Throws(DidFfiException::class) fun `signSyncDelta`(`rootSeed`: kotlin.ByteArray, `deviceDerivationIndex`: kotlin.UInt, `payloadJson`: kotlin.String): SignedSyncDeltaFfi {
+    @Throws(DidFfiException::class) fun `signSyncDelta`(`rootSeed`: kotlin.ByteArray, `deviceDerivationIndex`: kotlin.UInt, `itemId`: kotlin.String, `payloadJson`: kotlin.String, `timestamp`: kotlin.Long): SignedSyncDeltaFfi {
             return FfiConverterTypeSignedSyncDeltaFfi.lift(
     uniffiRustCallWithError(DidFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_did_rust_uniffi_fn_func_sign_sync_delta(
-        FfiConverterByteArray.lower(`rootSeed`),FfiConverterUInt.lower(`deviceDerivationIndex`),FfiConverterString.lower(`payloadJson`),_status)
+        FfiConverterByteArray.lower(`rootSeed`),FfiConverterUInt.lower(`deviceDerivationIndex`),FfiConverterString.lower(`itemId`),FfiConverterString.lower(`payloadJson`),FfiConverterLong.lower(`timestamp`),_status)
 }
     )
     }
