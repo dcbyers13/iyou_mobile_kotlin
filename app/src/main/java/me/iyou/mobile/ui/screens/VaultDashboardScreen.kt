@@ -1017,7 +1017,8 @@ fun InlineSettingsPane(
             onOpenShareIdentityCard = onOpenShareCard,
             onOpenVaultBackup = onOpenBackup,
             onOpenSocialRecovery = onOpenSocialRecovery,
-            onOpenPairDesktop = onOpenPairDesktop
+            onOpenPairDesktop = onOpenPairDesktop,
+            renderMergePreview = false
         )
     }
 }

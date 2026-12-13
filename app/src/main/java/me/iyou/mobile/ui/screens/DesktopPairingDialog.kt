@@ -23,12 +23,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import me.iyou.mobile.core.domain.state.EnclaveIntent
+import me.iyou.mobile.core.domain.state.EnclaveViewState
 import me.iyou.mobile.ui.theme.*
 
 @Composable
 fun DesktopPairingDialog(
     payloadUri: String,
     hasExistingLocalVault: Boolean = false,
+    state: EnclaveViewState? = null,
+    onIntent: (EnclaveIntent) -> Unit = {},
     onPair: (String) -> Unit,
     onExportBackup: () -> Unit = {},
     onDismiss: () -> Unit
@@ -304,6 +308,18 @@ fun DesktopPairingDialog(
                     }
                 }
             }
+        }
+
+        if (state != null && state.pendingMergeCandidates.isNotEmpty()) {
+            PersonaMergePreviewDialog(
+                availablePersonas = state.availablePersonas,
+                pendingMergeCandidates = state.pendingMergeCandidates,
+                isSyncing = state.isSyncingOutbox,
+                onConfirmMerge = { selectedIds ->
+                    onIntent(EnclaveIntent.ConfirmPersonaMerge(selectedIds))
+                },
+                onDismiss = { onIntent(EnclaveIntent.DismissPersonaMerge) }
+            )
         }
     }
 }

@@ -431,9 +431,23 @@ fun MainAppScreen(
             DesktopPairingDialog(
                 payloadUri = uri,
                 hasExistingLocalVault = state.status != EnclaveStatus.Uninitialized || state.availablePersonas.any { !it.isRootAnchor },
+                state = state,
+                onIntent = onIntent,
                 onPair = { pin -> onIntent(EnclaveIntent.PairDesktop(uri, pin)) },
                 onExportBackup = { showVaultBackup = true },
                 onDismiss = { onIntent(EnclaveIntent.DismissPairing) }
+            )
+        }
+
+        if (state.pendingMergeCandidates.isNotEmpty() && !showSettings && state.pendingPairingUri == null) {
+            PersonaMergePreviewDialog(
+                availablePersonas = state.availablePersonas,
+                pendingMergeCandidates = state.pendingMergeCandidates,
+                isSyncing = state.isSyncingOutbox,
+                onConfirmMerge = { selectedIds ->
+                    onIntent(EnclaveIntent.ConfirmPersonaMerge(selectedIds))
+                },
+                onDismiss = { onIntent(EnclaveIntent.DismissPersonaMerge) }
             )
         }
 

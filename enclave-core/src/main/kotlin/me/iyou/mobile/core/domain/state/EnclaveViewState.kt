@@ -100,6 +100,8 @@ data class EnclaveViewState(
     val accentColor: EnclaveAccentColor = EnclaveAccentColor.VIOLET,
     val backgroundImageFilename: String? = null,
     val pendingSyncCount: Int = 0,
+    // Un-synced local Level 2+ burners awaiting user confirmation to merge into iyou_home.
+    val pendingMergeCandidates: List<Persona> = emptyList(),
     // Advances only on a fully successful push+pull Sync Now (epoch ms).
     val lastSyncedAt: Long? = null,
     val isSyncingOutbox: Boolean = false,

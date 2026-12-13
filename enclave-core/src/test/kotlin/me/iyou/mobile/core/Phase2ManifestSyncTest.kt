@@ -11,6 +11,7 @@ import kotlinx.serialization.json.long
 import me.iyou.mobile.core.crypto.DeterministicMockDidRustBridge
 import me.iyou.mobile.core.crypto.InMemorySeedStore
 import me.iyou.mobile.core.crypto.ManifestSyncPayload
+import me.iyou.mobile.core.crypto.PairedVaultManifest
 import me.iyou.mobile.core.crypto.PairingManifestPersona
 import me.iyou.mobile.core.crypto.SecureSeedBuffer
 import me.iyou.mobile.core.domain.models.EnclaveError
@@ -34,6 +35,7 @@ import java.util.Base64
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -404,5 +406,253 @@ class Phase2ManifestSyncTest {
         assertEquals("burner-uuid-1", payload["personas"]!!.jsonArray[0].jsonObject["profile_id"]?.jsonPrimitive?.contentOrNull)
         assertEquals(0, payload["contacts"]!!.jsonArray.size)
         assertEquals(SyncItemKind.PERSONA_UPDATE, item.kind)
+    }
+
+    /** Records outbox items observed during flushOutbox and returns configurable manifest pulls. */
+    private class RecordingMergeFlushService(
+        private val outboxStore: FileHomeSyncOutboxStore,
+        var pullOutcomeProvider: (flushCount: Int, pushedProfileIds: List<String>) -> ManifestPullOutcome
+    ) : HomeSyncFlushService {
+        var flushCalls: Int = 0
+        val pushedProfileIds = mutableListOf<String>()
+
+        override suspend fun flushOutbox(
+            seed: SecureSeedBuffer,
+            deviceDerivationIndex: Long,
+            targetHomeDid: String,
+            relayEndpoints: List<String>,
+            timeoutSeconds: Double
+        ): HomeSyncFlushResult {
+            flushCalls += 1
+            val pending = outboxStore.listPendingItems()
+            for (item in pending) {
+                if (item.kind == SyncItemKind.PERSONA_UPDATE) {
+                    val pid = Json.parseToJsonElement(item.payloadJson)
+                        .jsonObject["profile_id"]?.jsonPrimitive?.contentOrNull
+                    if (pid != null) pushedProfileIds.add(pid)
+                }
+                outboxStore.markItemDelivered(item.id)
+            }
+            return HomeSyncFlushResult(
+                flushedCount = pending.size,
+                remainingCount = 0,
+                isOnlineSuccess = true,
+                message = "Synchronized ${pending.size} delta(s) via Nostr relay."
+            )
+        }
+
+        override suspend fun generateOfflineSyncQrPayload(
+            seed: SecureSeedBuffer,
+            deviceDerivationIndex: Long
+        ): String? = "iyouhome://sync?delta="
+
+        override suspend fun broadcastEventAcrossRelays(
+            eventJson: String,
+            relayEndpoints: List<String>,
+            timeoutSeconds: Double
+        ): Boolean = true
+
+        override suspend fun pullLatestManifestSync(
+            seed: SecureSeedBuffer,
+            deviceDid: String,
+            relayEndpoints: List<String>,
+            timeoutSeconds: Double
+        ): ManifestPullOutcome = pullOutcomeProvider(flushCalls, pushedProfileIds.toList())
+    }
+
+    /** Seeds a paired store holding `[1 (primary), 2m (profileId = "mob-1")]`. */
+    private suspend fun seedPairedLocalMobileBurner(
+        outbox: FileHomeSyncOutboxStore,
+        flushService: HomeSyncFlushService,
+        extraBurners: List<Triple<Long, String, String>> = listOf(Triple(2L, "mob-1", "Mobile Burner"))
+    ): Triple<EnclaveStore, FilePersonaCacheStore, ByteArray> {
+        val personaCache = FilePersonaCacheStore(tempFile("personas_merge"))
+        val bridge = DeterministicMockDidRustBridge()
+        val prefs = InMemoryEnclavePreferencesStore()
+        val store = EnclaveStore(
+            seedStore = InMemorySeedStore(),
+            cryptoBridge = bridge,
+            personaCacheStore = personaCache,
+            homeSyncOutboxStore = outbox,
+            preferencesStore = prefs,
+            homeSyncFlushService = flushService
+        )
+        val rootSeed = bridge.generateRootSeed()
+        val initialPersonas = listOf(
+            PairingManifestPersona(
+                profileId = "primary",
+                name = "Public Persona",
+                level = 1,
+                derivationIndex = 1,
+                active = true
+            )
+        ) + extraBurners.map { (idx, pid, label) ->
+            PairingManifestPersona(
+                profileId = pid,
+                name = label,
+                level = 2,
+                derivationIndex = idx,
+                active = false,
+                handle = pid.replace("-", "_"),
+                nip05 = "${pid.replace("-", "_")}@iyou.me"
+            )
+        }
+        store.dispatch(
+            EnclaveIntent.ImportManifest(
+                manifest = PairedVaultManifest(rootSeed = rootSeed, personas = initialPersonas),
+                pairedHomeDeviceDid = "did:key:z6MkDesktopHome"
+            )
+        )
+        return Triple(store, personaCache, rootSeed)
+    }
+
+    @Test
+    fun testNonDestructiveReconcilePreservesCollidingLocalBurnerInPendingMergeCandidates() = runBlocking {
+        val outbox = FileHomeSyncOutboxStore(tempFile("outbox_nondestructive"))
+        val desktopManifest = listOf(
+            PairingManifestPersona(profileId = "primary", name = "Public Persona", level = 1, derivationIndex = 1, active = true),
+            manifestPersona(profileId = "desk-1", name = "Desk One", index = 2, handle = "deskone"),
+            manifestPersona(profileId = "desk-2", name = "Desk Two", index = 3, handle = "desktwo")
+        )
+        val service = RecordingMergeFlushService(outbox) { _, _ ->
+            ManifestPullOutcome.Applied(
+                ManifestSyncPayload(ver = 1, exportedAt = 1765400100, personas = desktopManifest, removedProfileIds = emptyList())
+            )
+        }
+        val (store, cache, _) = seedPairedLocalMobileBurner(outbox, service)
+
+        // Sync Now pulls desktop manifest [1, 2d ("desk-1"), 3d ("desk-2")] while local has [1, 2m ("mob-1")].
+        store.dispatch(EnclaveIntent.FlushHomeSyncOutbox)
+
+        val state = store.getState()
+        // "mob-1" MUST be preserved in pendingMergeCandidates without being overwritten by "desk-1".
+        assertEquals(listOf("mob-1"), state.pendingMergeCandidates.map { it.profileId })
+        assertEquals("Mobile Burner", state.pendingMergeCandidates.first().label)
+        assertEquals("mob_1", state.pendingMergeCandidates.first().handle)
+        assertTrue(state.pendingMergeCandidates.none { it.isRootAnchor || it.index == 0L || it.level == 0 })
+
+        // Desktop personas [1, 2d, 3d] are adopted AND "mob-1" is preserved in cache.
+        val cachedProfileIds = cache.loadCachedPersonas().map { it.profileId }
+        assertTrue("primary" in cachedProfileIds)
+        assertTrue("desk-1" in cachedProfileIds)
+        assertTrue("desk-2" in cachedProfileIds)
+        assertTrue("mob-1" in cachedProfileIds)
+        assertEquals("desk-1", state.availablePersonas.first { it.index == 2L }.profileId)
+    }
+
+    @Test
+    fun testConfirmPersonaMergeEnqueuesAndConvergesToThreeBurnersWithZeroDuplicates() = runBlocking {
+        val outbox = FileHomeSyncOutboxStore(tempFile("outbox_confirm_merge"))
+        val initialDesktopManifest = listOf(
+            PairingManifestPersona(profileId = "primary", name = "Public Persona", level = 1, derivationIndex = 1, active = true),
+            manifestPersona(profileId = "desk-1", name = "Desk One", index = 2, handle = "deskone"),
+            manifestPersona(profileId = "desk-2", name = "Desk Two", index = 3, handle = "desktwo")
+        )
+        val unifiedDesktopManifest = initialDesktopManifest + listOf(
+            manifestPersona(profileId = "mob-1", name = "Mobile Burner", index = 4, handle = "mob_1")
+        )
+        val service = RecordingMergeFlushService(outbox) { _, pushedIds ->
+            val manifest = if ("mob-1" in pushedIds) unifiedDesktopManifest else initialDesktopManifest
+            ManifestPullOutcome.Applied(
+                ManifestSyncPayload(ver = 1, exportedAt = 1765400200, personas = manifest, removedProfileIds = emptyList())
+            )
+        }
+        val (store, cache, _) = seedPairedLocalMobileBurner(outbox, service)
+
+        // 1. Initial Sync Now detects colliding local burner "mob-1".
+        store.dispatch(EnclaveIntent.FlushHomeSyncOutbox)
+        assertEquals(listOf("mob-1"), store.getState().pendingMergeCandidates.map { it.profileId })
+        assertTrue(service.pushedProfileIds.isEmpty())
+
+        // Pre-seed a duplicate pending item for "mob-1" to also verify profileId deduplication.
+        val mobCandidate = store.getState().pendingMergeCandidates.first()
+        outbox.enqueuePersonaUpdate(mobCandidate)
+        assertEquals(1, outbox.listPendingItems().size)
+
+        // 2. Confirm merge with "mob-1": deduplicates outbox, pushes "mob-1" once, pulls [1, 2d, 3d, 4m].
+        store.dispatch(EnclaveIntent.ConfirmPersonaMerge(setOf("mob-1")))
+
+        val state = store.getState()
+        assertEquals(listOf("mob-1"), service.pushedProfileIds)
+        assertEquals(0, outbox.listPendingItems().size)
+        assertTrue(state.pendingMergeCandidates.isEmpty())
+        assertNotNull(state.lastSyncedAt)
+
+        // Converged cleanly to [1, 2, 3, 4] -> all 3 burners (2, 3, 4) with zero duplicates.
+        assertEquals(listOf(1L, 2L, 3L, 4L), state.availablePersonas.map { it.index })
+        assertEquals(listOf("primary", "desk-1", "desk-2", "mob-1"), state.availablePersonas.map { it.profileId })
+        assertEquals(1, state.availablePersonas.count { it.profileId == "mob-1" })
+        assertEquals(3, state.availablePersonas.count { it.index >= 2L })
+        assertEquals(listOf(1L, 2L, 3L, 4L), cache.loadCachedPersonas().map { it.index })
+    }
+
+    @Test
+    fun testUncheckingCandidateRemovesItCleanlyWithoutPushingToDesktop() = runBlocking {
+        val outbox = FileHomeSyncOutboxStore(tempFile("outbox_uncheck"))
+        val desktopManifest = listOf(
+            PairingManifestPersona(profileId = "primary", name = "Public Persona", level = 1, derivationIndex = 1, active = true),
+            manifestPersona(profileId = "desk-1", name = "Desk One", index = 2, handle = "deskone"),
+            manifestPersona(profileId = "desk-2", name = "Desk Two", index = 3, handle = "desktwo")
+        )
+        val service = RecordingMergeFlushService(outbox) { _, _ ->
+            ManifestPullOutcome.Applied(
+                ManifestSyncPayload(ver = 1, exportedAt = 1765400300, personas = desktopManifest, removedProfileIds = emptyList())
+            )
+        }
+        val (store, cache, _) = seedPairedLocalMobileBurner(outbox, service)
+
+        // 1. Sync Now detects "mob-1" as a pending merge candidate.
+        store.dispatch(EnclaveIntent.FlushHomeSyncOutbox)
+        assertEquals(listOf("mob-1"), store.getState().pendingMergeCandidates.map { it.profileId })
+        val flushCountAfterPull = service.flushCalls
+
+        // Pre-seed a stale outbox delta for "mob-1" to verify unchecking also strips it before push.
+        outbox.enqueuePersonaUpdate(store.getState().pendingMergeCandidates.first())
+
+        // 2. Uncheck "mob-1" / Keep Desktop Only -> ConfirmPersonaMerge(emptySet()).
+        store.dispatch(EnclaveIntent.ConfirmPersonaMerge(emptySet()))
+
+        val state = store.getState()
+        assertTrue(state.pendingMergeCandidates.isEmpty())
+        assertEquals(flushCountAfterPull, service.flushCalls)
+        assertTrue(service.pushedProfileIds.isEmpty())
+        assertEquals(0, outbox.listPendingItems().size)
+        assertEquals(listOf(1L, 2L, 3L), state.availablePersonas.map { it.index })
+        assertEquals(listOf("primary", "desk-1", "desk-2"), state.availablePersonas.map { it.profileId })
+        assertFalse(cache.loadCachedPersonas().any { it.profileId == "mob-1" })
+    }
+
+    @Test
+    fun testImportManifestPopulatesPendingMergeCandidatesOnSameRootAndDismissPreservesLocal() = runBlocking {
+        val outbox = FileHomeSyncOutboxStore(tempFile("outbox_import_merge"))
+        val service = RecordingMergeFlushService(outbox) { _, _ -> ManifestPullOutcome.NoManifest }
+        val (store, cache, rootSeed) = seedPairedLocalMobileBurner(outbox, service)
+
+        // Re-import desktop manifest under the same root with colliding index 2 + index 3 + Level 0 (ignored).
+        val desktopManifest = PairedVaultManifest(
+            rootSeed = rootSeed,
+            personas = listOf(
+                PairingManifestPersona(profileId = "anchor", name = "Root Anchor", level = 0, derivationIndex = 0, active = false),
+                PairingManifestPersona(profileId = "primary", name = "Public Persona", level = 1, derivationIndex = 1, active = true),
+                manifestPersona(profileId = "desk-1", name = "Desk One", index = 2, handle = "deskone"),
+                manifestPersona(profileId = "desk-2", name = "Desk Two", index = 3, handle = "desktwo")
+            )
+        )
+        store.dispatch(
+            EnclaveIntent.ImportManifest(
+                manifest = desktopManifest,
+                pairedHomeDeviceDid = "did:key:z6MkDesktopHome"
+            )
+        )
+
+        var state = store.getState()
+        assertEquals(listOf("mob-1"), state.pendingMergeCandidates.map { it.profileId })
+        assertTrue(state.availablePersonas.none { it.isRootAnchor || it.index == 0L || it.level == 0 })
+
+        // DismissPersonaMerge clears dialog state without destroying the local burner.
+        store.dispatch(EnclaveIntent.DismissPersonaMerge)
+        state = store.getState()
+        assertTrue(state.pendingMergeCandidates.isEmpty())
+        assertTrue(cache.loadCachedPersonas().any { it.profileId == "mob-1" })
     }
 }

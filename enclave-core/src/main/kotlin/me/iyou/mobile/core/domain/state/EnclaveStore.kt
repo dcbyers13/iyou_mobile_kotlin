@@ -9,6 +9,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import me.iyou.mobile.core.crypto.DeterministicMockDidRustBridge
 import me.iyou.mobile.core.crypto.DidRustBridge
 import me.iyou.mobile.core.crypto.EnclaveSessionManager
@@ -131,7 +134,8 @@ class EnclaveStore(
                         hasBackedUpVault = false,
                         isDependentLeaf = false,
                         isUnbackedBannerDismissed = false,
-                        pairedHomeDeviceDid = null
+                        pairedHomeDeviceDid = null,
+                        pendingMergeCandidates = emptyList()
                     )
                 } catch (e: EnclaveError) {
                     _state.value = _state.value.copy(error = e)
@@ -758,83 +762,13 @@ class EnclaveStore(
                 }
             }
             is EnclaveIntent.FlushHomeSyncOutbox -> {
-                _state.value = _state.value.copy(isSyncingOutbox = true)
-                try {
-                    val seed = sessionManager.getUnlockedSeed()
-                    val targetHome = _state.value.pairedHomeDeviceDid?.takeIf { it.isNotBlank() } ?: "did:key:z6MkDesktopEnclave"
-                    // Push: drain the signed outbox to iyou_home first.
-                    val result = homeSyncFlushService.flushOutbox(
-                        seed = seed,
-                        deviceDerivationIndex = 1L,
-                        targetHomeDid = targetHome,
-                        relayEndpoints = _state.value.relayEndpoints,
-                        timeoutSeconds = 4.0
-                    )
-                    val remaining = homeSyncOutboxStore.listPendingItems().size
-
-                    // Pull: fetch the latest kind 30078 manifest sync and reconcile.
-                    val deviceDid = _state.value.availablePersonas.firstOrNull { it.index == 1L }?.didKey
-                        ?: _state.value.activePersona.didKey
-                    val pullOutcome = homeSyncFlushService.pullLatestManifestSync(
-                        seed = seed,
-                        deviceDid = deviceDid,
-                        relayEndpoints = _state.value.relayEndpoints,
-                        timeoutSeconds = 4.0
-                    )
-                    var pullFailure: String? = null
-                    var pullApplied = false
-                    when (pullOutcome) {
-                        is me.iyou.mobile.core.network.ManifestPullOutcome.Applied -> {
-                            pullApplied = true
-                            refreshPersonasFromManifestInternal(
-                                pullOutcome.payload.personas,
-                                pullOutcome.payload.removedProfileIds
-                            )
-                        }
-                        is me.iyou.mobile.core.network.ManifestPullOutcome.NoManifest -> Unit
-                        is me.iyou.mobile.core.network.ManifestPullOutcome.Failed -> {
-                            pullFailure = pullOutcome.message
-                        }
-                    }
-
-                    val failedCount = result.remainingCount
-                    val pushPart = when {
-                        failedCount > 0 -> result.message
-                        result.flushedCount > 0 -> result.message
-                        else -> "Outbox empty"
-                    }
-                    if (failedCount == 0 && pullFailure == null) {
-                        // Only a fully successful push+pull advances "Last synced".
-                        val pullPart = if (pullApplied) {
-                            "pulled manifest from iyou_home"
-                        } else {
-                            "no new manifest from iyou_home"
-                        }
-                        _state.value = _state.value.copy(
-                            isSyncingOutbox = false,
-                            lastSyncedAt = System.currentTimeMillis(),
-                            pendingSyncCount = homeSyncOutboxStore.listPendingItems().size,
-                            offlineSyncQrPayload = result.offlinePayloadUri,
-                            statusMessage = "$pushPart · $pullPart",
-                            error = null
-                        )
-                    } else {
-                        val pullPart = pullFailure?.let { "manifest pull failed: $it" } ?: "manifest pull skipped"
-                        _state.value = _state.value.copy(
-                            isSyncingOutbox = false,
-                            pendingSyncCount = remaining,
-                            offlineSyncQrPayload = result.offlinePayloadUri,
-                            statusMessage = "$pushPart · $pullPart (partial sync)"
-                        )
-                    }
-                } catch (e: EnclaveError) {
-                    _state.value = _state.value.copy(isSyncingOutbox = false, error = e)
-                } catch (e: Exception) {
-                    _state.value = _state.value.copy(
-                        isSyncingOutbox = false,
-                        error = EnclaveError.CryptoBridgeFailed(e.message ?: "Sync flush failed")
-                    )
-                }
+                flushHomeSyncOutboxInternal()
+            }
+            is EnclaveIntent.ConfirmPersonaMerge -> {
+                confirmPersonaMergeInternal(intent.selectedProfileIds)
+            }
+            is EnclaveIntent.DismissPersonaMerge -> {
+                _state.value = _state.value.copy(pendingMergeCandidates = emptyList())
             }
             is EnclaveIntent.GenerateOfflineSyncQr -> {
                 try {
@@ -1092,6 +1026,7 @@ class EnclaveStore(
                 pendingDisclosureCard = null,
                 pendingCredentialImport = null,
                 pendingCredentialPresentation = null,
+                pendingMergeCandidates = emptyList(),
                 unlockMode = mode,
                 isSimpleMode = simple,
                 hasCompletedGraceWindowSetup = hasCompletedGraceSetup,
@@ -1338,9 +1273,188 @@ class EnclaveStore(
         }
     }
 
+    private suspend fun flushHomeSyncOutboxInternal(
+        recentlyPushedProfileIds: Set<String> = emptySet()
+    ) {
+        _state.value = _state.value.copy(isSyncingOutbox = true)
+        try {
+            val seed = sessionManager.getUnlockedSeed()
+            val targetHome = _state.value.pairedHomeDeviceDid?.takeIf { it.isNotBlank() } ?: "did:key:z6MkDesktopEnclave"
+            // Push: drain the signed outbox to iyou_home first.
+            val result = homeSyncFlushService.flushOutbox(
+                seed = seed,
+                deviceDerivationIndex = 1L,
+                targetHomeDid = targetHome,
+                relayEndpoints = _state.value.relayEndpoints,
+                timeoutSeconds = 4.0
+            )
+            val remaining = homeSyncOutboxStore.listPendingItems().size
+
+            // Pull: fetch the latest kind 30078 manifest sync and reconcile.
+            val deviceDid = _state.value.availablePersonas.firstOrNull { it.index == 1L }?.didKey
+                ?: _state.value.activePersona.didKey
+            val pullOutcome = homeSyncFlushService.pullLatestManifestSync(
+                seed = seed,
+                deviceDid = deviceDid,
+                relayEndpoints = _state.value.relayEndpoints,
+                timeoutSeconds = 4.0
+            )
+            var pullFailure: String? = null
+            var pullApplied = false
+            when (pullOutcome) {
+                is me.iyou.mobile.core.network.ManifestPullOutcome.Applied -> {
+                    pullApplied = true
+                    refreshPersonasFromManifestInternal(
+                        manifestPersonas = pullOutcome.payload.personas,
+                        removedProfileIds = pullOutcome.payload.removedProfileIds,
+                        detectMergeCandidates = true,
+                        excludeFromMergeCandidates = recentlyPushedProfileIds
+                    )
+                }
+                is me.iyou.mobile.core.network.ManifestPullOutcome.NoManifest -> Unit
+                is me.iyou.mobile.core.network.ManifestPullOutcome.Failed -> {
+                    pullFailure = pullOutcome.message
+                }
+            }
+
+            val failedCount = result.remainingCount
+            val pushPart = when {
+                failedCount > 0 -> result.message
+                result.flushedCount > 0 -> result.message
+                else -> "Outbox empty"
+            }
+            if (failedCount == 0 && pullFailure == null) {
+                // Only a fully successful push+pull advances "Last synced".
+                val pullPart = if (pullApplied) {
+                    "pulled manifest from iyou_home"
+                } else {
+                    "no new manifest from iyou_home"
+                }
+                _state.value = _state.value.copy(
+                    isSyncingOutbox = false,
+                    lastSyncedAt = System.currentTimeMillis(),
+                    pendingSyncCount = homeSyncOutboxStore.listPendingItems().size,
+                    offlineSyncQrPayload = result.offlinePayloadUri,
+                    statusMessage = "$pushPart · $pullPart",
+                    error = null
+                )
+            } else {
+                val pullPart = pullFailure?.let { "manifest pull failed: $it" } ?: "manifest pull skipped"
+                _state.value = _state.value.copy(
+                    isSyncingOutbox = false,
+                    pendingSyncCount = remaining,
+                    offlineSyncQrPayload = result.offlinePayloadUri,
+                    statusMessage = "$pushPart · $pullPart (partial sync)"
+                )
+            }
+        } catch (e: EnclaveError) {
+            _state.value = _state.value.copy(isSyncingOutbox = false, error = e)
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(
+                isSyncingOutbox = false,
+                error = EnclaveError.CryptoBridgeFailed(e.message ?: "Sync flush failed")
+            )
+        }
+    }
+
+    private suspend fun confirmPersonaMergeInternal(selectedProfileIds: Set<String>) {
+        val candidates = _state.value.pendingMergeCandidates
+            .filter { !it.isRootAnchor && it.index >= 2L && it.level > 0 }
+        if (candidates.isEmpty()) {
+            _state.value = _state.value.copy(pendingMergeCandidates = emptyList())
+            return
+        }
+
+        val selected = candidates.filter { it.profileId in selectedProfileIds }
+        val unselectedIds = candidates
+            .filter { it.profileId !in selectedProfileIds }
+            .map { it.profileId }
+
+        try {
+            // 1. Remove unselected local candidates from PersonaCacheStore and drop any
+            //    matching pending persona_update items so they are never pushed to desktop.
+            var updatedPersonas = _state.value.availablePersonas
+            if (unselectedIds.isNotEmpty()) {
+                updatedPersonas = personaCacheStore.removePersonas(unselectedIds)
+                val unselectedSet = unselectedIds.toSet()
+                val pending = homeSyncOutboxStore.listPendingItems()
+                for (item in pending) {
+                    if (item.kind == SyncItemKind.PERSONA_UPDATE) {
+                        val pid = extractPersonaUpdateProfileId(item)
+                        if (pid != null && pid in unselectedSet) {
+                            homeSyncOutboxStore.markItemDelivered(item.id)
+                        }
+                    }
+                }
+            }
+
+            // 2. Enqueue PendingSyncItem.personaUpdate deltas for selected candidates,
+            //    deduplicating by profileId against existing outbox items and each other.
+            val existingQueuedProfileIds = homeSyncOutboxStore.listPendingItems()
+                .filter { it.kind == SyncItemKind.PERSONA_UPDATE }
+                .mapNotNull { extractPersonaUpdateProfileId(it) }
+                .toMutableSet()
+
+            val selectedDistinctIds = mutableSetOf<String>()
+            for (candidate in selected) {
+                if (candidate.isRootAnchor || candidate.index <= 0L || candidate.level <= 0) continue
+                selectedDistinctIds.add(candidate.profileId)
+                if (existingQueuedProfileIds.add(candidate.profileId)) {
+                    homeSyncOutboxStore.enqueuePersonaUpdate(candidate)
+                }
+            }
+
+            val previousActive = _state.value.activePersona
+            val matchingActive = updatedPersonas.firstOrNull { it.profileId == previousActive.profileId }
+                ?: updatedPersonas.firstOrNull {
+                    it.didKey == previousActive.didKey || it.index == previousActive.index
+                }
+                ?: updatedPersonas.firstOrNull { it.isPublicPersona }
+                ?: updatedPersonas.firstOrNull()
+                ?: previousActive
+
+            _state.value = _state.value.copy(
+                availablePersonas = updatedPersonas,
+                activePersona = matchingActive,
+                pendingMergeCandidates = emptyList(),
+                pendingSyncCount = homeSyncOutboxStore.listPendingItems().size,
+                statusMessage = if (selectedDistinctIds.isEmpty()) {
+                    "Kept desktop personas (${unselectedIds.size} local burner(s) removed)"
+                } else {
+                    "Merging ${selectedDistinctIds.size} local burner(s) with iyou_home..."
+                },
+                error = null
+            )
+
+            // 3. Execute push-then-pull sync cycle when selected candidates exist so
+            //    iyou_home allocates max + 1 for colliding burners and returns the unified manifest.
+            if (selectedDistinctIds.isNotEmpty()) {
+                flushHomeSyncOutboxInternal(recentlyPushedProfileIds = selectedDistinctIds)
+            }
+        } catch (e: EnclaveError) {
+            _state.value = _state.value.copy(error = e)
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(
+                error = EnclaveError.CryptoBridgeFailed(e.message ?: "Persona merge failed")
+            )
+        }
+    }
+
+    private fun extractPersonaUpdateProfileId(item: PendingSyncItem): String? {
+        return try {
+            Json.parseToJsonElement(item.payloadJson)
+                .jsonObject["profile_id"]?.jsonPrimitive?.contentOrNull
+                ?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private suspend fun refreshPersonasFromManifestInternal(
         manifestPersonas: List<PairingManifestPersona>,
-        removedProfileIds: List<String> = emptyList()
+        removedProfileIds: List<String> = emptyList(),
+        detectMergeCandidates: Boolean = true,
+        excludeFromMergeCandidates: Set<String> = emptySet()
     ) {
         val existingPersonas = try {
             personaCacheStore.loadCachedPersonas().ifEmpty { _state.value.availablePersonas }
@@ -1379,8 +1493,11 @@ class EnclaveStore(
                 // Locked-seed path: retain the persona from manifest-carried
                 // identity instead of dropping newly added/re-indexed burners.
                 val existing = existingPersonas.firstOrNull {
-                    it.index == p.derivationIndex ||
-                        (manifestProfileId != null && it.profileId == manifestProfileId)
+                    manifestProfileId != null && it.profileId == manifestProfileId
+                } ?: if (p.derivationIndex == 1L) {
+                    existingPersonas.firstOrNull { it.index == 1L }
+                } else {
+                    null
                 }
                 val label = p.name.trim().ifEmpty {
                     existing?.label ?: "Contextual Persona (L${p.derivationIndex})"
@@ -1402,8 +1519,11 @@ class EnclaveStore(
                 )
             } else {
                 val existing = existingPersonas.firstOrNull {
-                    it.index == p.derivationIndex ||
-                        (manifestProfileId != null && it.profileId == manifestProfileId)
+                    manifestProfileId != null && it.profileId == manifestProfileId
+                } ?: if (p.derivationIndex == 1L) {
+                    existingPersonas.firstOrNull { it.index == 1L }
+                } else {
+                    null
                 }
                 if (existing != null) {
                     val label = p.name.trim().ifEmpty { existing.label }
@@ -1422,10 +1542,16 @@ class EnclaveStore(
         }
 
         var refreshed: List<Persona>? = null
+        var unsyncedLocal: List<Persona> = emptyList()
         if (incoming.isNotEmpty()) {
-            refreshed = personaCacheStore.upsertManifestPersonas(incoming, replaceAll = false)
-        }
-        if (removedProfileIds.isNotEmpty()) {
+            val upsertResult = personaCacheStore.upsertManifestPersonas(
+                incoming = incoming,
+                replaceAll = false,
+                removedProfileIds = removedProfileIds
+            )
+            refreshed = upsertResult.personas
+            unsyncedLocal = upsertResult.unsyncedLocalPersonas
+        } else if (removedProfileIds.isNotEmpty()) {
             refreshed = personaCacheStore.removePersonas(removedProfileIds)
         }
         if (refreshed.isNullOrEmpty()) return
@@ -1439,9 +1565,27 @@ class EnclaveStore(
             ?: refreshed.firstOrNull()
             ?: previousActive
 
+        val nextMergeCandidates = when {
+            incoming.isNotEmpty() && detectMergeCandidates && !_state.value.pairedHomeDeviceDid.isNullOrBlank() -> {
+                unsyncedLocal.filter {
+                    !it.isRootAnchor &&
+                        it.level > 0 &&
+                        it.index >= 2L &&
+                        it.profileId !in excludeFromMergeCandidates
+                }
+            }
+            incoming.isNotEmpty() -> emptyList()
+            removedProfileIds.isNotEmpty() -> {
+                val removedSet = removedProfileIds.toSet()
+                _state.value.pendingMergeCandidates.filter { it.profileId !in removedSet }
+            }
+            else -> _state.value.pendingMergeCandidates
+        }
+
         _state.value = _state.value.copy(
             availablePersonas = refreshed,
             activePersona = matchingActive,
+            pendingMergeCandidates = nextMergeCandidates,
             statusMessage = "Personas Refreshed",
             error = null
         )
@@ -1509,6 +1653,7 @@ class EnclaveStore(
 
         // Hydrate / refresh personas from manifest in place (strictly excluding Level 0)
         val manifestPersonas = mutableListOf<Persona>()
+        var unsyncedLocalBurners: List<Persona> = emptyList()
         if (manifest.personas.isNotEmpty()) {
             for (p in manifest.personas) {
                 if (p.derivationIndex <= 0L || p.level <= 0L) continue
@@ -1534,7 +1679,11 @@ class EnclaveStore(
                 } catch (_: Exception) {}
             }
             if (manifestPersonas.isNotEmpty()) {
-                personaCacheStore.upsertManifestPersonas(manifestPersonas, replaceAll = !isSameRoot)
+                val upsertResult = personaCacheStore.upsertManifestPersonas(
+                    incoming = manifestPersonas,
+                    replaceAll = !isSameRoot
+                )
+                unsyncedLocalBurners = upsertResult.unsyncedLocalPersonas
             }
         } else if (!isSameRoot) {
             personaCacheStore.clearCachedPersonas()
@@ -1561,18 +1710,26 @@ class EnclaveStore(
         loadPersonasInternal(buffer)
 
         val activeFromManifest = manifestPersonas.firstOrNull { it.active }?.let { mp ->
-            _state.value.availablePersonas.firstOrNull { it.didKey == mp.didKey }
+            _state.value.availablePersonas.firstOrNull { it.profileId == mp.profileId }
+                ?: _state.value.availablePersonas.firstOrNull { it.didKey == mp.didKey }
         }
         val normalizedHomeDid = pairedHomeDeviceDid?.trim()?.takeIf { it.isNotEmpty() }
         if (normalizedHomeDid != null) {
             preferencesStore.savePairedHomeDeviceDid(normalizedHomeDid)
+        }
+        val effectiveHomeDid = normalizedHomeDid ?: _state.value.pairedHomeDeviceDid
+        val mergeCandidates = if (!effectiveHomeDid.isNullOrBlank()) {
+            unsyncedLocalBurners.filter { !it.isRootAnchor && it.level > 0 && it.index >= 2L }
+        } else {
+            emptyList()
         }
 
         val expiresAt = System.currentTimeMillis() + _state.value.graceWindow.seconds * 1000L
         _state.value = _state.value.copy(
             status = EnclaveStatus.Unlocked(expiresAtEpochMs = expiresAt),
             activePersona = activeFromManifest ?: _state.value.activePersona,
-            pairedHomeDeviceDid = normalizedHomeDid ?: _state.value.pairedHomeDeviceDid,
+            pairedHomeDeviceDid = effectiveHomeDid,
+            pendingMergeCandidates = mergeCandidates,
             storedCredentials = credentialStore.listCredentials(includeExpired = false),
             statusMessage = "Paired Vault Manifest V2 Hydrated",
             error = null
@@ -1668,7 +1825,9 @@ class EnclaveStore(
 
         personas.sortBy { it.index }
 
-        val active = personas.firstOrNull { it.didKey == _state.value.activePersona.didKey } ?: l1
+        val active = personas.firstOrNull { it.profileId == _state.value.activePersona.profileId }
+            ?: personas.firstOrNull { it.didKey == _state.value.activePersona.didKey }
+            ?: l1
 
         personaCacheStore.saveCachedPersonas(personas)
         val creds = credentialStore.listCredentials(includeExpired = false)
@@ -1801,6 +1960,7 @@ class EnclaveStore(
             ),
             storedCredentials = emptyList(),
             pendingSyncCount = 0,
+            pendingMergeCandidates = emptyList(),
             hasBackedUpVault = false,
             isDependentLeaf = false,
             isStepUpLockActive = false,

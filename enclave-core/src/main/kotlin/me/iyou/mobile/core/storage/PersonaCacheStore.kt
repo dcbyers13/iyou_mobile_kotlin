@@ -10,12 +10,28 @@ import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.Persona
 import java.io.File
 
+/**
+ * Result of merging an incoming desktop manifest into the local persona cache.
+ *
+ * @property personas Full post-merge persona list persisted in the cache (Level 0 excluded).
+ * @property unsyncedLocalPersonas Local `Level 2+` (`index >= 2`) personas whose `profileId`
+ *   is absent from the incoming desktop manifest and not listed in `removedProfileIds`.
+ */
+data class ManifestUpsertResult(
+    val personas: List<Persona>,
+    val unsyncedLocalPersonas: List<Persona> = emptyList()
+)
+
 interface PersonaCacheStore {
     suspend fun loadCachedPersonas(): List<Persona>
     suspend fun saveCachedPersonas(personas: List<Persona>)
     suspend fun updatePersonaLabel(didKey: String, newLabel: String)
     suspend fun updatePersonaProfile(didKey: String, newLabel: String, handle: String?, nip05: String?)
-    suspend fun upsertManifestPersonas(incoming: List<Persona>, replaceAll: Boolean = false): List<Persona>
+    suspend fun upsertManifestPersonas(
+        incoming: List<Persona>,
+        replaceAll: Boolean = false,
+        removedProfileIds: List<String> = emptyList()
+    ): ManifestUpsertResult
     suspend fun removePersonas(profileIds: List<String>): List<Persona>
     suspend fun clearCachedPersonas()
 }
@@ -109,26 +125,27 @@ class FilePersonaCacheStore(
 
     override suspend fun upsertManifestPersonas(
         incoming: List<Persona>,
-        replaceAll: Boolean
-    ): List<Persona> = mutex.withLock {
-        val filteredIncoming = incoming.filter { !it.isRootAnchor && it.index > 0L }
+        replaceAll: Boolean,
+        removedProfileIds: List<String>
+    ): ManifestUpsertResult = mutex.withLock {
+        val filteredIncoming = incoming.filter { !it.isRootAnchor && it.index > 0L && it.level > 0 }
+        val removedSet = removedProfileIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         val merged = if (replaceAll) {
             mutableListOf()
         } else {
-            loadCachedPersonasInternal().filter { !it.isRootAnchor && it.index > 0L }.toMutableList()
+            loadCachedPersonasInternal()
+                .filter { !it.isRootAnchor && it.index > 0L && it.level > 0 }
+                .toMutableList()
         }
 
         for (item in filteredIncoming) {
-            // Match by stable profileId first: a re-indexed burner keeps its
-            // profileId but moves derivation index (and therefore didKey), so
-            // the old tentative slot must be dropped, not duplicated.
+            // Strictly profileId-safe reconciliation: match by stable profileId first,
+            // plus index == 1 for Primary Identity. Never overwrite an existing local
+            // Level 2+ persona with a different profileId just because it shares
+            // derivationIndex or didKey with an incoming desktop persona.
             var targetIdx = merged.indexOfFirst { it.profileId == item.profileId }
-            if (targetIdx >= 0 && merged[targetIdx].index != item.index) {
-                merged.removeAt(targetIdx)
-                targetIdx = -1
-            }
-            if (targetIdx < 0) {
-                targetIdx = merged.indexOfFirst { it.didKey == item.didKey || it.index == item.index }
+            if (targetIdx < 0 && item.index == 1L) {
+                targetIdx = merged.indexOfFirst { it.index == 1L }
             }
             if (targetIdx >= 0) {
                 val existing = merged[targetIdx]
@@ -150,9 +167,33 @@ class FilePersonaCacheStore(
             }
         }
 
-        merged.sortBy { it.index }
+        if (removedSet.isNotEmpty()) {
+            merged.removeAll { it.index > 1L && it.level > 0 && it.profileId in removedSet }
+        }
+
+        val incomingProfileIds = filteredIncoming.map { it.profileId }.toSet()
+        val unsyncedLocal = if (!replaceAll && filteredIncoming.isNotEmpty()) {
+            merged.filter {
+                !it.isRootAnchor &&
+                    it.level > 0 &&
+                    it.index >= 2L &&
+                    it.profileId !in incomingProfileIds &&
+                    it.profileId !in removedSet
+            }
+        } else {
+            emptyList()
+        }
+
+        merged.sortWith(
+            compareBy<Persona> { it.index }
+                .thenBy { if (it.profileId in incomingProfileIds) 0 else 1 }
+                .thenBy { it.profileId }
+        )
         saveCachedPersonasInternal(merged)
-        merged.toList()
+        ManifestUpsertResult(
+            personas = merged.toList(),
+            unsyncedLocalPersonas = unsyncedLocal
+        )
     }
 
     /**

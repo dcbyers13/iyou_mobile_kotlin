@@ -49,7 +49,8 @@ fun SettingsDialog(
     onOpenShareIdentityCard: () -> Unit,
     onOpenVaultBackup: () -> Unit,
     onOpenSocialRecovery: () -> Unit = {},
-    onOpenPairDesktop: () -> Unit = {}
+    onOpenPairDesktop: () -> Unit = {},
+    renderMergePreview: Boolean = true
 ) {
     val scrollState = rememberScrollState()
     var editingPersonaKey by remember { mutableStateOf<String?>(null) }
@@ -1293,6 +1294,18 @@ fun SettingsDialog(
                 state = state,
                 onIntent = onIntent,
                 onDismiss = { showManualSigner = false }
+            )
+        }
+
+        if (renderMergePreview && state.pendingMergeCandidates.isNotEmpty()) {
+            PersonaMergePreviewDialog(
+                availablePersonas = state.availablePersonas,
+                pendingMergeCandidates = state.pendingMergeCandidates,
+                isSyncing = state.isSyncingOutbox,
+                onConfirmMerge = { selectedIds ->
+                    onIntent(EnclaveIntent.ConfirmPersonaMerge(selectedIds))
+                },
+                onDismiss = { onIntent(EnclaveIntent.DismissPersonaMerge) }
             )
         }
 

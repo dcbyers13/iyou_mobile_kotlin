@@ -96,6 +96,8 @@ sealed class EnclaveIntent {
     object ProbeRelay : EnclaveIntent()
     object PurgeMemory : EnclaveIntent()
     object FlushHomeSyncOutbox : EnclaveIntent()
+    data class ConfirmPersonaMerge(val selectedProfileIds: Set<String>) : EnclaveIntent()
+    object DismissPersonaMerge : EnclaveIntent()
     object GenerateOfflineSyncQr : EnclaveIntent()
     object DismissOfflineSyncQr : EnclaveIntent()
     data class ImportCredential(val vcJson: String) : EnclaveIntent()
