@@ -24,10 +24,12 @@ import me.iyou.mobile.core.domain.models.AuthChallenge
 import me.iyou.mobile.core.domain.models.EnclaveAccentColor
 import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.EnclaveThemeMode
+import me.iyou.mobile.core.domain.models.NostrEventSignRequest
 import me.iyou.mobile.core.domain.models.PeerContact
 import me.iyou.mobile.core.domain.models.PeerTrustLevel
 import me.iyou.mobile.core.domain.models.PendingSyncItem
 import me.iyou.mobile.core.domain.models.Persona
+import me.iyou.mobile.core.domain.models.SignedNostrEventResult
 import me.iyou.mobile.core.domain.models.StoredCredential
 import me.iyou.mobile.core.domain.models.SyncItemKind
 import me.iyou.mobile.core.domain.usecases.DefaultManualSignChallengeUseCase
@@ -561,6 +563,21 @@ class EnclaveStore(
                                 _state.value = _state.value.copy(pendingChallenge = route.challenge, error = null)
                             }
                         }
+                        is ParsedRoute.SignEventRoute -> {
+                            if (stashForOnboarding) {
+                                _state.value = _state.value.copy(
+                                    pendingPostOnboardingDeepLink = DeepLinkAction.SignEventAction(route.request),
+                                    pendingEventSignRequest = null,
+                                    error = null
+                                )
+                            } else {
+                                _state.value = _state.value.copy(
+                                    pendingEventSignRequest = route.request,
+                                    lastSignedEventResult = null,
+                                    error = null
+                                )
+                            }
+                        }
                         is ParsedRoute.AirlockInviteRoute -> {
                             _state.value = _state.value.copy(pendingInvite = route.invite, error = null)
                         }
@@ -746,6 +763,51 @@ class EnclaveStore(
                     pendingChallenge = null,
                     statusMessage = "Challenge Rejected"
                 )
+            }
+            is EnclaveIntent.ApproveEventSign -> {
+                if (isUninitializedForDeepLink()) {
+                    _state.value = _state.value.copy(
+                        pendingPostOnboardingDeepLink = DeepLinkAction.SignEventAction(intent.request),
+                        pendingEventSignRequest = null,
+                        statusMessage = "Set Up Pocket Enclave First",
+                        error = null
+                    )
+                } else if (intent.persona.isRootAnchor || intent.persona.index <= 0L || intent.persona.level <= 0) {
+                    _state.value = _state.value.copy(error = EnclaveError.RootAnchorRestricted)
+                } else if (!intent.persona.active) {
+                    _state.value = _state.value.copy(
+                        error = EnclaveError.InvalidChallengeUri("Cannot sign Nostr event with an archived persona")
+                    )
+                } else if (unlockForChallengeInternal()) {
+                    executeApprovedEventSignInternal(intent.request, intent.persona)
+                }
+            }
+            is EnclaveIntent.ApproveEventSignWithPassphrase -> {
+                if (isUninitializedForDeepLink()) {
+                    _state.value = _state.value.copy(
+                        pendingPostOnboardingDeepLink = DeepLinkAction.SignEventAction(intent.request),
+                        pendingEventSignRequest = null,
+                        statusMessage = "Set Up Pocket Enclave First",
+                        error = null
+                    )
+                } else if (intent.persona.isRootAnchor || intent.persona.index <= 0L || intent.persona.level <= 0) {
+                    _state.value = _state.value.copy(error = EnclaveError.RootAnchorRestricted)
+                } else if (!intent.persona.active) {
+                    _state.value = _state.value.copy(
+                        error = EnclaveError.InvalidChallengeUri("Cannot sign Nostr event with an archived persona")
+                    )
+                } else if (unlockWithPassphraseInternal(intent.passphrase)) {
+                    executeApprovedEventSignInternal(intent.request, intent.persona)
+                }
+            }
+            is EnclaveIntent.RejectEventSign -> {
+                _state.value = _state.value.copy(
+                    pendingEventSignRequest = null,
+                    statusMessage = "Event Signing Rejected"
+                )
+            }
+            is EnclaveIntent.DismissEventSignResult -> {
+                _state.value = _state.value.copy(lastSignedEventResult = null)
             }
             is EnclaveIntent.RedeemInvite -> {
                 try {
@@ -1001,6 +1063,13 @@ class EnclaveStore(
                 statusMessage = "Resumed presentation request after Pocket Enclave setup",
                 error = null
             )
+            is DeepLinkAction.SignEventAction -> _state.value.copy(
+                pendingPostOnboardingDeepLink = null,
+                pendingEventSignRequest = action.request,
+                lastSignedEventResult = null,
+                statusMessage = "Resumed Nostr event signing request after Pocket Enclave setup",
+                error = null
+            )
         }
     }
 
@@ -1042,6 +1111,8 @@ class EnclaveStore(
                 // Dialog-bound pendings must not surface on an empty keystore; a
                 // deep link stashed pre-bootstrap survives via pendingPostOnboardingDeepLink.
                 pendingChallenge = null,
+                pendingEventSignRequest = null,
+                lastSignedEventResult = null,
                 pendingInvite = null,
                 pendingContactProposal = null,
                 pendingDisclosureCard = null,
@@ -1171,6 +1242,68 @@ class EnclaveStore(
             _state.value = _state.value.copy(error = e)
         } catch (e: Exception) {
             _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Sign error"))
+        }
+    }
+
+    /** Signs an approved Nostr event, broadcasts to relay, and records SignedNostrEventResult. */
+    private suspend fun executeApprovedEventSignInternal(
+        request: NostrEventSignRequest,
+        persona: Persona
+    ) {
+        try {
+            if (persona.isRootAnchor || persona.index <= 0L || persona.level <= 0) {
+                throw EnclaveError.RootAnchorRestricted
+            }
+            if (!persona.active) {
+                throw EnclaveError.InvalidChallengeUri("Cannot sign Nostr event with an archived persona")
+            }
+
+            val seed = sessionManager.getUnlockedSeed()
+            val signedEventJson = cryptoBridge.signNostrEvent(
+                rootSeed = seed,
+                derivationIndex = persona.index,
+                unsignedEventJson = request.unsignedEventJson
+            )
+            val signedEventId = try {
+                Json.parseToJsonElement(signedEventJson)
+                    .jsonObject["id"]?.jsonPrimitive?.contentOrNull
+                    ?.trim()?.takeIf { it.isNotEmpty() }
+            } catch (_: Exception) {
+                null
+            } ?: throw EnclaveError.CryptoBridgeFailed("Signed Nostr event missing canonical NIP-01 id")
+
+            val targetRelays = request.relayUrl?.toString()?.let { listOf(it) }
+                ?: _state.value.relayEndpoints.ifEmpty { listOf("wss://relay.iyou.me") }
+            val published = homeSyncFlushService.broadcastEventAcrossRelays(
+                eventJson = signedEventJson,
+                relayEndpoints = targetRelays,
+                timeoutSeconds = 4.0
+            )
+
+            val callbackUrl = request.returnUrlAppendingSignedEventId(signedEventId)
+            val result = SignedNostrEventResult(
+                signedEventJson = signedEventJson,
+                signedEventId = signedEventId,
+                returnUrl = callbackUrl,
+                publishedToRelay = published
+            )
+
+            _state.value = _state.value.copy(
+                pendingEventSignRequest = null,
+                lastSignedEventResult = result,
+                statusMessage = if (published) {
+                    "Signed & Published ${request.kindDisplayTitle}"
+                } else {
+                    "Signed ${request.kindDisplayTitle}"
+                },
+                error = null
+            )
+        } catch (e: EnclaveError) {
+            _state.value = _state.value.copy(error = e)
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(
+                error = EnclaveError.CryptoBridgeFailed(e.message ?: "Nostr event signing failed")
+            )
         }
     }
 
@@ -2041,6 +2174,8 @@ class EnclaveStore(
         _state.value = _state.value.copy(
             status = EnclaveStatus.Uninitialized,
             pendingChallenge = null,
+            pendingEventSignRequest = null,
+            lastSignedEventResult = null,
             pendingPostOnboardingDeepLink = null,
             pendingInvite = null,
             pendingPairingUri = null,

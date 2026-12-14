@@ -8,7 +8,9 @@ import me.iyou.mobile.core.domain.models.EnclaveAccentColor
 import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.EnclaveThemeMode
 import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
+import me.iyou.mobile.core.domain.models.NostrEventSignRequest
 import me.iyou.mobile.core.domain.models.Persona
+import me.iyou.mobile.core.domain.models.SignedNostrEventResult
 import me.iyou.mobile.core.domain.models.StoredCredential
 import me.iyou.mobile.core.router.DependentProvisioningBundle
 import me.iyou.mobile.core.router.InboundContactProposal
@@ -59,6 +61,19 @@ sealed class DeepLinkAction {
                 }
             }
     }
+
+    /** `iyouauth://sign-event?event=<base64url>&return_url=<url>&relay=<wss>` Nostr event signing request. */
+    data class SignEventAction(val request: NostrEventSignRequest) : DeepLinkAction() {
+        override val bannerText: String
+            get() {
+                val host = request.returnUrl?.host?.takeIf { it.isNotEmpty() }
+                return if (host != null) {
+                    "Set up your Pocket Enclave to sign ${request.kindDisplayTitle} for $host"
+                } else {
+                    "Set up your Pocket Enclave to finish signing ${request.kindDisplayTitle}"
+                }
+            }
+    }
 }
 
 /**
@@ -75,6 +90,10 @@ data class EnclaveViewState(
     ),
     val availablePersonas: List<Persona> = emptyList(),
     val pendingChallenge: AuthChallenge? = null,
+    // Inbound `iyouauth://sign-event` Nostr event signing request awaiting explicit approval.
+    val pendingEventSignRequest: NostrEventSignRequest? = null,
+    // Output of the most recent approved `iyouauth://sign-event` ceremony (used for return_url redirect).
+    val lastSignedEventResult: SignedNostrEventResult? = null,
     // Signed VP JSON produced by the Manual Signer dialog (copy/submit result).
     val manualSignerVpJson: String? = null,
     val manualSignerStatusMessage: String? = null,

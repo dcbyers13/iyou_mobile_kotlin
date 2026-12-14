@@ -498,4 +498,26 @@ class LiveDidRustBridge : DidRustBridge {
             throw EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to reconstruct root seed")
         }
     }
+
+    override fun signNostrEvent(
+        rootSeed: SecureSeedBuffer,
+        derivationIndex: Long,
+        unsignedEventJson: String
+    ): String {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        if (derivationIndex <= 0L) throw EnclaveError.RootAnchorRestricted
+        return try {
+            uniffi.did_rust_uniffi.signNostrEvent(
+                rootSeed = rootSeed.copyBytes(),
+                derivationIndex = derivationIndex.toUInt(),
+                unsignedEventJson = unsignedEventJson
+            )
+        } catch (e: DidFfiException.RootAnchorRestricted) {
+            throw EnclaveError.RootAnchorRestricted
+        } catch (e: DidFfiException.InvalidPayload) {
+            throw EnclaveError.InvalidChallengeUri("Invalid unsigned Nostr event payload")
+        } catch (e: DidFfiException) {
+            throw EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to sign Nostr event")
+        }
+    }
 }

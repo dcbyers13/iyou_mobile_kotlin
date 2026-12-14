@@ -202,4 +202,14 @@ interface DidRustBridge {
 
     /** Reconstruct the 32-byte root seed from any 2 (or 3) guardian shard bundles. */
     fun reconstructRootSeedFromShards(shards: List<String>): ByteArray
+
+    /**
+     * Signs an arbitrary unsigned NIP-01 Nostr event using the derived secp256k1 keypair
+     * at `derivationIndex`. Strictly rejects `derivationIndex == 0` (`RootAnchorRestricted`).
+     */
+    fun signNostrEvent(
+        rootSeed: SecureSeedBuffer,
+        derivationIndex: Long,
+        unsignedEventJson: String
+    ): String
 }

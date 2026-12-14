@@ -1643,6 +1643,110 @@ pub fn build_sync_delta_relay_event(
     serde_json::to_string(&event).map_err(|_| DidFfiError::InternalError)
 }
 
+/// Sign an arbitrary unsigned NIP-01 Nostr event (`kind`, optional `created_at`,
+/// `tags`, `content`) using the derived BIP-340 secp256k1 keypair at
+/// `derivation_index`.
+///
+/// Security Invariant: Fails closed with `DidFfiError::RootAnchorRestricted` when
+/// `derivation_index == 0` (`Level 0` Root Anchor air-gap).
+pub fn sign_nostr_event(
+    root_seed: Vec<u8>,
+    derivation_index: u32,
+    unsigned_event_json: String,
+) -> Result<String, DidFfiError> {
+    if derivation_index == 0 {
+        return Err(DidFfiError::RootAnchorRestricted);
+    }
+    let root_seed = Zeroizing::new(root_seed);
+    if root_seed.len() != 32 {
+        return Err(DidFfiError::InvalidSeedLength);
+    }
+    let mut seed_arr = Zeroizing::new([0u8; 32]);
+    seed_arr.copy_from_slice(&root_seed);
+
+    let parsed: Value = serde_json::from_str(unsigned_event_json.trim())
+        .map_err(|_| DidFfiError::InvalidPayload)?;
+    let obj = parsed.as_object().ok_or(DidFfiError::InvalidPayload)?;
+
+    let kind = obj
+        .get("kind")
+        .and_then(|v| v.as_u64())
+        .ok_or(DidFfiError::InvalidPayload)?;
+
+    let created_at: u64 = match obj.get("created_at") {
+        Some(v) => v.as_u64().ok_or(DidFfiError::InvalidPayload)?,
+        None => std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0),
+    };
+
+    let tags: Vec<Vec<String>> = match obj.get("tags") {
+        Some(v) => {
+            let arr = v.as_array().ok_or(DidFfiError::InvalidPayload)?;
+            let mut out = Vec::with_capacity(arr.len());
+            for tag in arr {
+                let items = tag.as_array().ok_or(DidFfiError::InvalidPayload)?;
+                let mut row = Vec::with_capacity(items.len());
+                for elem in items {
+                    let s = elem.as_str().ok_or(DidFfiError::InvalidPayload)?;
+                    row.push(s.to_string());
+                }
+                out.push(row);
+            }
+            out
+        }
+        None => Vec::new(),
+    };
+
+    let content: String = match obj.get("content") {
+        Some(v) => v
+            .as_str()
+            .ok_or(DidFfiError::InvalidPayload)?
+            .to_string(),
+        None => String::new(),
+    };
+
+    // Derive genuine BIP-340 secp256k1 Nostr keypair via `did_rust`.
+    let (pubkey_hex, secp_priv_bytes) =
+        did_rust::crypto::derive_nostr_keypair(&seed_arr, derivation_index)
+            .map_err(|_| DidFfiError::DerivationFailed)?;
+    let secp_priv_bytes = Zeroizing::new(secp_priv_bytes);
+    let signing_key = SecpSigningKey::from_bytes(secp_priv_bytes.as_slice())
+        .map_err(|_| DidFfiError::DerivationFailed)?;
+
+    // Canonical NIP-01 commitment: SHA-256([0, pubkey, created_at, kind, tags, content])
+    let serialized_prehash = serde_json::to_string(&serde_json::json!([
+        0,
+        pubkey_hex,
+        created_at,
+        kind,
+        tags,
+        content
+    ]))
+    .map_err(|_| DidFfiError::InternalError)?;
+
+    let hash: [u8; 32] = sha2::Sha256::digest(serialized_prehash.as_bytes()).into();
+    let id_hex = hex::encode(hash);
+
+    let schnorr_sig = signing_key
+        .sign_raw(&hash, &Default::default())
+        .map_err(|_| DidFfiError::SigningFailed)?;
+    let sig_hex = hex::encode(schnorr_sig.to_bytes());
+
+    let signed_event = serde_json::json!({
+        "id": id_hex,
+        "pubkey": pubkey_hex,
+        "created_at": created_at,
+        "kind": kind,
+        "tags": tags,
+        "content": content,
+        "sig": sig_hex,
+    });
+
+    serde_json::to_string(&signed_event).map_err(|_| DidFfiError::InternalError)
+}
+
 /// Decrypt an inbound `iyou_home` manifest-sync envelope.
 ///
 /// Wire: `ManifestSyncEnvelope { ver, device_did, exported_at, nonce_b64, ciphertext_b64 }`.
@@ -2744,6 +2848,60 @@ mod tests {
             assert_eq!(gf_mul(a, gf_inv(a).unwrap()), 1u8);
         }
         assert_eq!(gf_inv(0), None);
+    }
+
+    #[test]
+    fn test_sign_nostr_event_nip01_id_schnorr_validity_and_l0_rejection() {
+        use k256::schnorr::{Signature as SchnorrSignature, VerifyingKey as SecpVerifyingKey};
+
+        let seed_arr = [0x5Au8; 32];
+        let unsigned = serde_json::json!({
+            "kind": 1112,
+            "created_at": 1765400500u64,
+            "tags": [["e", "proposal-42"], ["t", "iyou-governance"]],
+            "content": "aye"
+        })
+        .to_string();
+
+        // Level 0 (derivation_index == 0) must fail closed with RootAnchorRestricted.
+        let l0_err = sign_nostr_event(seed_arr.to_vec(), 0, unsigned.clone());
+        assert!(matches!(l0_err, Err(DidFfiError::RootAnchorRestricted)));
+
+        // Sign with Level 1 (derivation_index == 1)
+        let signed_json = sign_nostr_event(seed_arr.to_vec(), 1, unsigned)
+            .expect("sign_nostr_event must succeed for L1");
+        let ev: Value = serde_json::from_str(&signed_json).expect("valid signed event JSON");
+
+        let (expected_pubkey, _) =
+            did_rust::crypto::derive_nostr_keypair(&seed_arr, 1).expect("derive nostr keypair");
+        let pubkey = ev["pubkey"].as_str().expect("pubkey");
+        let id = ev["id"].as_str().expect("id");
+        let sig_hex = ev["sig"].as_str().expect("sig");
+        let created_at = ev["created_at"].as_u64().expect("created_at");
+        let kind = ev["kind"].as_u64().expect("kind");
+        let tags = &ev["tags"];
+        let content = ev["content"].as_str().expect("content");
+
+        assert_eq!(pubkey, expected_pubkey);
+        assert_eq!(created_at, 1765400500);
+        assert_eq!(kind, 1112);
+        assert_eq!(content, "aye");
+
+        // Verify canonical NIP-01 event ID calculation: SHA-256([0, pubkey, created_at, kind, tags, content])
+        let prehash = serde_json::to_string(&serde_json::json!([
+            0, pubkey, created_at, kind, tags, content
+        ]))
+        .unwrap();
+        let expected_hash: [u8; 32] = sha2::Sha256::digest(prehash.as_bytes()).into();
+        assert_eq!(id, hex::encode(expected_hash));
+
+        // Verify BIP-340 Schnorr signature validity against derived secp256k1 pubkey
+        let vk_bytes = hex::decode(pubkey).expect("hex pubkey");
+        let vk = SecpVerifyingKey::from_bytes(&vk_bytes).expect("valid secp256k1 verifying key");
+        let sig_bytes = hex::decode(sig_hex).expect("hex sig");
+        let sig = SchnorrSignature::try_from(sig_bytes.as_slice()).expect("valid 64-byte Schnorr sig");
+        vk.verify_raw(&expected_hash, &sig)
+            .expect("BIP-340 Schnorr signature must verify against NIP-01 event id");
     }
 
     fn seed_for_invalid_test() -> Vec<u8> {

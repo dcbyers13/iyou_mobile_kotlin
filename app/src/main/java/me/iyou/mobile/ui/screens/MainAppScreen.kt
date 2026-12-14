@@ -1,5 +1,7 @@
 package me.iyou.mobile.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,6 +53,24 @@ fun MainAppScreen(
     var showSocialRecoveryRestore by remember { mutableStateOf(false) }
     var showShardScanner by remember { mutableStateOf(false) }
     var scannedShard by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+
+    // Redirect back to caller PWA/browser with `?signed_event_id=<id>` after approved sign-event.
+    LaunchedEffect(state.lastSignedEventResult) {
+        val result = state.lastSignedEventResult ?: return@LaunchedEffect
+        val callbackUri = result.returnUrl
+        if (callbackUri != null) {
+            try {
+                val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(callbackUri.toString())).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(viewIntent)
+            } catch (_: Exception) {
+                // Keep result message visible if no browser handler is installed.
+            }
+        }
+        onIntent(EnclaveIntent.DismissEventSignResult)
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         when (state.status) {
@@ -416,6 +437,25 @@ fun MainAppScreen(
                 onApproveWithPassphrase = { passphrase, persona ->
                     onIntent(EnclaveIntent.ApproveChallengeWithPassphrase(challenge, persona, passphrase))
                 }
+            )
+        }
+
+        state.pendingEventSignRequest?.let { eventRequest ->
+            EventSignApprovalDialog(
+                request = eventRequest,
+                activePersona = state.activePersona,
+                availablePersonas = state.availablePersonas,
+                activeRelayUrl = state.activeRelayUrl,
+                status = state.status,
+                unlockMode = state.unlockMode,
+                isStepUpLockActive = state.isStepUpLockActive,
+                hasConfiguredPin = state.hasConfiguredPin,
+                error = state.error,
+                onApprove = { persona -> onIntent(EnclaveIntent.ApproveEventSign(eventRequest, persona)) },
+                onApproveWithPassphrase = { passphrase, persona ->
+                    onIntent(EnclaveIntent.ApproveEventSignWithPassphrase(eventRequest, persona, passphrase))
+                },
+                onReject = { onIntent(EnclaveIntent.RejectEventSign) }
             )
         }
 

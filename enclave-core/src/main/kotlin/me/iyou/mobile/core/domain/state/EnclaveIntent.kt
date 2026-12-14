@@ -8,6 +8,7 @@ import me.iyou.mobile.core.domain.models.CredentialPresentationRequest
 import me.iyou.mobile.core.domain.models.EnclaveAccentColor
 import me.iyou.mobile.core.domain.models.EnclaveThemeMode
 import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
+import me.iyou.mobile.core.domain.models.NostrEventSignRequest
 import me.iyou.mobile.core.domain.models.Persona
 import me.iyou.mobile.core.router.DependentProvisioningBundle
 import me.iyou.mobile.core.router.InboundContactProposal
@@ -86,6 +87,19 @@ sealed class EnclaveIntent {
     ) : EnclaveIntent()
 
     object RejectChallenge : EnclaveIntent()
+
+    /** Approve an inbound `iyouauth://sign-event` Nostr event signing request (inline biometric unlock if locked). */
+    data class ApproveEventSign(val request: NostrEventSignRequest, val persona: Persona) : EnclaveIntent()
+
+    /** Approve an inbound `iyouauth://sign-event` request while locked in a PIN-gated mode. */
+    data class ApproveEventSignWithPassphrase(
+        val request: NostrEventSignRequest,
+        val persona: Persona,
+        val passphrase: String
+    ) : EnclaveIntent()
+
+    object RejectEventSign : EnclaveIntent()
+    object DismissEventSignResult : EnclaveIntent()
 
     /** Manual Signer dialog: sign a pasted `iyouauth://sign` URI or raw UUID into a copyable VP. */
     data class SignManualChallenge(val input: String, val persona: Persona) : EnclaveIntent()

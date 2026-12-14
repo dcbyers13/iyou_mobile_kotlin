@@ -116,6 +116,9 @@ namespace did_rust_uniffi {
 
     [Throws=DidFfiError]
     ManifestSyncPayloadFfi decrypt_manifest_sync(bytes root_seed, string envelope_json);
+
+    [Throws=DidFfiError]
+    string sign_nostr_event(bytes root_seed, u32 derivation_index, string unsigned_event_json);
 };
 
 dictionary SignedSyncDeltaFfi {

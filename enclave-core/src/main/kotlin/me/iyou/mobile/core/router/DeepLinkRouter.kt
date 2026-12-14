@@ -3,11 +3,18 @@ package me.iyou.mobile.core.router
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import me.iyou.mobile.core.domain.models.AirlockInvite
 import me.iyou.mobile.core.domain.models.AuthChallenge
 import me.iyou.mobile.core.domain.models.CredentialImportProposal
 import me.iyou.mobile.core.domain.models.CredentialPresentationRequest
 import me.iyou.mobile.core.domain.models.EnclaveError
+import me.iyou.mobile.core.domain.models.NostrEventSignRequest
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
@@ -58,6 +65,7 @@ data class DependentProvisioningBundle(
 
 sealed class ParsedRoute {
     data class AuthChallengeRoute(val challenge: AuthChallenge) : ParsedRoute()
+    data class SignEventRoute(val request: NostrEventSignRequest) : ParsedRoute()
     data class AirlockInviteRoute(val invite: AirlockInvite) : ParsedRoute()
     data class PairingRoute(val payload: String) : ParsedRoute()
     data class PairingFrame1Route(val frame: DesktopPairingFrame) : ParsedRoute()
@@ -197,8 +205,13 @@ class DeepLinkRouter {
             return ParsedRoute.PairingRoute(payload = uriString)
         }
 
-        // 3. Custom Scheme: iyouauth://sign?ch=<uuid>&url=<origin>&next=<base64>
+        // 3. Custom Scheme:
+        //    - iyouauth://sign?ch=<uuid>&url=<origin>&next=<base64>
+        //    - iyouauth://sign-event?event=<base64url_json>&return_url=<optional_https_url>&relay=<optional_wss_url>
         if (scheme == "iyouauth") {
+            if (host == "sign-event") {
+                return parseSignEventRoute(queryParams, uriString)
+            }
             if (host != "sign") {
                 throw EnclaveError.InvalidChallengeUri("Unsupported host: $host")
             }
@@ -324,6 +337,135 @@ class DeepLinkRouter {
         }
 
         return ParsedRoute.UnrecognizedRoute(uriString)
+    }
+
+    private fun parseSignEventRoute(
+        queryParams: Map<String, String>,
+        rawUri: String
+    ): ParsedRoute {
+        val rawEventParam = queryParams["event"]?.trim()
+        if (rawEventParam.isNullOrEmpty()) {
+            throw EnclaveError.InvalidChallengeUri("Missing 'event' parameter in sign-event URI")
+        }
+
+        val unsignedEventJson = if (rawEventParam.startsWith("{")) {
+            rawEventParam
+        } else {
+            var base64 = rawEventParam.replace('-', '+').replace('_', '/')
+            while (base64.length % 4 != 0) {
+                base64 += "="
+            }
+            val decoded = try {
+                String(Base64.getDecoder().decode(base64), StandardCharsets.UTF_8)
+            } catch (_: Exception) {
+                throw EnclaveError.InvalidChallengeUri("Malformed base64url 'event' JSON in sign-event URI")
+            }
+            if (!decoded.trim().startsWith("{")) {
+                throw EnclaveError.InvalidChallengeUri("Malformed base64url 'event' JSON in sign-event URI")
+            }
+            decoded
+        }
+
+        val eventObj = try {
+            Json.parseToJsonElement(unsignedEventJson.trim()) as? JsonObject
+        } catch (_: Exception) {
+            null
+        } ?: throw EnclaveError.InvalidChallengeUri("Unsigned Nostr event JSON must be a JSON object")
+
+        val kindPrim = eventObj["kind"] as? JsonPrimitive
+        val kind = if (kindPrim != null && !kindPrim.isString && kindPrim.booleanOrNull == null) {
+            kindPrim.intOrNull
+        } else {
+            null
+        }
+        if (kind == null || kind < 0) {
+            throw EnclaveError.InvalidChallengeUri("Unsigned Nostr event JSON must include a non-negative integer 'kind'")
+        }
+
+        val createdAt: Long? = eventObj["created_at"]?.let { el ->
+            val prim = el as? JsonPrimitive
+            if (prim != null && !prim.isString && prim.booleanOrNull == null) {
+                prim.longOrNull
+            } else {
+                throw EnclaveError.InvalidChallengeUri("Invalid 'created_at' field in unsigned Nostr event JSON")
+            }
+        }
+
+        val content: String = eventObj["content"]?.let { el ->
+            val prim = el as? JsonPrimitive
+            if (prim != null && prim.isString) {
+                prim.content
+            } else {
+                throw EnclaveError.InvalidChallengeUri("Invalid 'content' field in unsigned Nostr event JSON")
+            }
+        } ?: ""
+
+        val tags = mutableListOf<List<String>>()
+        eventObj["tags"]?.let { rawTags ->
+            val tagRows = rawTags as? JsonArray
+                ?: throw EnclaveError.InvalidChallengeUri("Invalid 'tags' array in unsigned Nostr event JSON")
+            for (rowEl in tagRows) {
+                val row = rowEl as? JsonArray
+                    ?: throw EnclaveError.InvalidChallengeUri("Invalid 'tags' row in unsigned Nostr event JSON")
+                val parsedRow = mutableListOf<String>()
+                for (elem in row) {
+                    val prim = elem as? JsonPrimitive
+                    if (prim == null || !prim.isString) {
+                        throw EnclaveError.InvalidChallengeUri("All Nostr event tag entries must be strings")
+                    }
+                    parsedRow.add(prim.content)
+                }
+                tags.add(parsedRow)
+            }
+        }
+
+        var returnUrl: URI? = null
+        queryParams["return_url"]?.trim()?.takeIf { it.isNotEmpty() }?.let { returnParam ->
+            val parsedReturn = try {
+                URI.create(returnParam)
+            } catch (_: Exception) {
+                throw EnclaveError.InvalidChallengeUri("Malformed 'return_url' parameter in sign-event URI")
+            }
+            validateOrigin(parsedReturn)
+            returnUrl = parsedReturn
+        }
+
+        var relayUrl: URI? = null
+        queryParams["relay"]?.trim()?.takeIf { it.isNotEmpty() }?.let { relayParam ->
+            val parsedRelay = try {
+                URI.create(relayParam)
+            } catch (_: Exception) {
+                throw EnclaveError.InvalidChallengeUri("Malformed 'relay' parameter in sign-event URI")
+            }
+            validateRelayUrl(parsedRelay)
+            relayUrl = parsedRelay
+        }
+
+        val request = NostrEventSignRequest(
+            kind = kind,
+            createdAt = createdAt,
+            tags = tags,
+            content = content,
+            unsignedEventJson = unsignedEventJson,
+            returnUrl = returnUrl,
+            relayUrl = relayUrl,
+            rawUri = rawUri
+        )
+        return ParsedRoute.SignEventRoute(request)
+    }
+
+    private fun validateRelayUrl(uri: URI) {
+        val scheme = uri.scheme?.lowercase() ?: throw EnclaveError.InvalidOrigin("Missing relay URL scheme")
+        if (scheme == "wss") return
+        if (scheme == "ws") {
+            val allowedHosts = listOf("127.0.0.1", "localhost", "10.0.2.2")
+            val host = uri.host?.lowercase()
+            if (host != null && allowedHosts.contains(host)) {
+                return
+            }
+            throw EnclaveError.InvalidOrigin("Insecure ws:// relay URLs are forbidden: $uri. WSS required.")
+        }
+        throw EnclaveError.InvalidOrigin("Unsupported relay scheme: $scheme")
     }
 
     private fun validateOrigin(uri: URI) {

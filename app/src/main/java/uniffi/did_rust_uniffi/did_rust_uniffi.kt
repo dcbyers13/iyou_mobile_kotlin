@@ -761,6 +761,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -811,6 +813,8 @@ internal interface UniffiLib : Library {
     fun uniffi_did_rust_uniffi_fn_func_sign_credential_presentation(`rootSeed`: RustBuffer.ByValue,`derivationIndex`: Int,`vcJson`: RustBuffer.ByValue,`challenge`: RustBuffer.ByValue,`audience`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_sign_disclosure_card(`rootSeed`: RustBuffer.ByValue,`trustTier`: RustBuffer.ByValue,`disclosedIndices`: RustBuffer.ByValue,`recipientDid`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_did_rust_uniffi_fn_func_sign_nostr_event(`rootSeed`: RustBuffer.ByValue,`derivationIndex`: Int,`unsignedEventJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_did_rust_uniffi_fn_func_sign_oob_challenge_vp(`rootSeed`: RustBuffer.ByValue,`derivationIndex`: Int,`challengeUuid`: RustBuffer.ByValue,`idpOrigin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -974,6 +978,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_did_rust_uniffi_checksum_func_sign_disclosure_card(
     ): Short
+    fun uniffi_did_rust_uniffi_checksum_func_sign_nostr_event(
+    ): Short
     fun uniffi_did_rust_uniffi_checksum_func_sign_oob_challenge_vp(
     ): Short
     fun uniffi_did_rust_uniffi_checksum_func_sign_sync_delta(
@@ -1057,6 +1063,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_did_rust_uniffi_checksum_func_sign_disclosure_card() != 21777.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_did_rust_uniffi_checksum_func_sign_nostr_event() != 44650.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_did_rust_uniffi_checksum_func_sign_oob_challenge_vp() != 40921.toShort()) {
@@ -2070,6 +2079,16 @@ public object FfiConverterSequenceTypePairingManifestPersonaFfi: FfiConverterRus
     uniffiRustCallWithError(DidFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_did_rust_uniffi_fn_func_sign_disclosure_card(
         FfiConverterByteArray.lower(`rootSeed`),FfiConverterString.lower(`trustTier`),FfiConverterSequenceUInt.lower(`disclosedIndices`),FfiConverterOptionalString.lower(`recipientDid`),_status)
+}
+    )
+    }
+    
+
+    @Throws(DidFfiException::class) fun `signNostrEvent`(`rootSeed`: kotlin.ByteArray, `derivationIndex`: kotlin.UInt, `unsignedEventJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(DidFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_did_rust_uniffi_fn_func_sign_nostr_event(
+        FfiConverterByteArray.lower(`rootSeed`),FfiConverterUInt.lower(`derivationIndex`),FfiConverterString.lower(`unsignedEventJson`),_status)
 }
     )
     }

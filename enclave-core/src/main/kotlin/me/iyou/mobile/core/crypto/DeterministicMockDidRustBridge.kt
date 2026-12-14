@@ -1,11 +1,19 @@
 package me.iyou.mobile.core.crypto
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import me.iyou.mobile.core.domain.models.AirlockInvite
 import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.Persona
@@ -46,7 +54,16 @@ class DeterministicMockDidRustBridge : DidRustBridge {
             else -> "Contextual Persona (L$index)"
         }
 
-        return Persona(level = level, index = index, didKey = didKey, label = label)
+        val fullSeedHex = seedBytes.joinToString("") { "%02x".format(it) }
+        val nostrPubkeyHex = sha256Hex("mock-secp256k1:$fullSeedHex:$index")
+
+        return Persona(
+            level = level,
+            index = index,
+            didKey = didKey,
+            label = label,
+            nostrPubkeyHex = nostrPubkeyHex
+        )
     }
 
     override fun signPresentation(
@@ -453,6 +470,83 @@ class DeterministicMockDidRustBridge : DidRustBridge {
             throw EnclaveError.CryptoBridgeFailed("Recovery shards belong to different vaults")
         }
         return parsed.first()[5].chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    }
+
+    override fun signNostrEvent(
+        rootSeed: SecureSeedBuffer,
+        derivationIndex: Long,
+        unsignedEventJson: String
+    ): String {
+        if (!rootSeed.isValid) throw EnclaveError.SessionLocked
+        if (derivationIndex <= 0L) throw EnclaveError.RootAnchorRestricted
+
+        val obj = try {
+            Json.parseToJsonElement(unsignedEventJson.trim()) as? JsonObject
+        } catch (_: Exception) {
+            null
+        } ?: throw EnclaveError.InvalidChallengeUri("Invalid unsigned Nostr event JSON")
+
+        val kindPrim = obj["kind"] as? JsonPrimitive
+        if (kindPrim == null || kindPrim.isString) {
+            throw EnclaveError.InvalidChallengeUri("Missing integer 'kind' in unsigned Nostr event")
+        }
+        val kind = kindPrim.longOrNull ?: throw EnclaveError.InvalidChallengeUri("Invalid 'kind' in unsigned Nostr event")
+        if (kind < 0L) throw EnclaveError.InvalidChallengeUri("Negative 'kind' in unsigned Nostr event")
+
+        val createdAt = obj["created_at"]?.let { el ->
+            val prim = el as? JsonPrimitive
+            if (prim == null || prim.isString) throw EnclaveError.InvalidChallengeUri("Invalid 'created_at'")
+            prim.longOrNull ?: throw EnclaveError.InvalidChallengeUri("Invalid 'created_at'")
+        } ?: (System.currentTimeMillis() / 1000L)
+
+        val tagsArray = obj["tags"]?.let { el ->
+            val arr = el as? JsonArray ?: throw EnclaveError.InvalidChallengeUri("Invalid 'tags' array")
+            buildJsonArray {
+                for (rowEl in arr) {
+                    val row = rowEl as? JsonArray ?: throw EnclaveError.InvalidChallengeUri("Invalid tag row")
+                    add(buildJsonArray {
+                        for (item in row) {
+                            val prim = item as? JsonPrimitive
+                            if (prim == null || !prim.isString) {
+                                throw EnclaveError.InvalidChallengeUri("All tag elements must be strings")
+                            }
+                            add(JsonPrimitive(prim.content))
+                        }
+                    })
+                }
+            }
+        } ?: JsonArray(emptyList())
+
+        val content = obj["content"]?.let { el ->
+            val prim = el as? JsonPrimitive
+            if (prim == null || !prim.isString) throw EnclaveError.InvalidChallengeUri("Invalid 'content'")
+            prim.content
+        } ?: ""
+
+        val derived = derivePersona(rootSeed, derivationIndex)
+        val pubkeyHex = derived.nostrPubkeyHex
+            ?: throw EnclaveError.CryptoBridgeFailed("Derived persona missing secp256k1 nostrPubkeyHex")
+
+        val prehash = buildJsonArray {
+            add(JsonPrimitive(0))
+            add(JsonPrimitive(pubkeyHex))
+            add(JsonPrimitive(createdAt))
+            add(JsonPrimitive(kind))
+            add(tagsArray)
+            add(JsonPrimitive(content))
+        }.toString()
+        val idHex = sha256Hex(prehash)
+        val sigHex = sha256Hex("mock-schnorr:$pubkeyHex:$idHex") + sha256Hex("mock-schnorr-s:$idHex:$pubkeyHex")
+
+        return buildJsonObject {
+            put("id", idHex)
+            put("pubkey", pubkeyHex)
+            put("created_at", createdAt)
+            put("kind", kind)
+            put("tags", tagsArray)
+            put("content", content)
+            put("sig", sigHex)
+        }.toString()
     }
 
     private fun sha256Hex(input: String): String {

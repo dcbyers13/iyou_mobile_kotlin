@@ -26,12 +26,18 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.IyouMobile">
 
-            <!-- Custom URL Scheme: iyouauth://sign and iyouauth://pair -->
+            <!-- Custom URL Scheme: iyouauth://sign, iyouauth://sign-event, and iyouauth://pair -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="iyouauth" android:host="sign" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="iyouauth" android:host="sign-event" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
