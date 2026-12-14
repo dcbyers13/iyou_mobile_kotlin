@@ -40,7 +40,7 @@ fun CredentialPresentationDialog(
 ) {
     val colors = LocalEnclaveColors.current
     val signablePersonas = remember(availablePersonas) {
-        availablePersonas.filter { !it.isRootAnchor && it.index >= 1 }
+        availablePersonas.filter { !it.isRootAnchor && it.active && it.index >= 1 }
     }
     var selectedPersona by remember(availablePersonas, activePersona) {
         mutableStateOf(

@@ -880,7 +880,7 @@ fun SettingsDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                state.availablePersonas.filter { !it.isRootAnchor }.forEach { p ->
+                state.availablePersonas.filter { !it.isRootAnchor && it.active }.forEach { p ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = colors.card),
@@ -920,13 +920,31 @@ fun SettingsDialog(
                                     fontSize = 10.sp
                                 )
                             }
-                            TextButton(onClick = {
-                                editingPersonaKey = p.didKey
-                                editingLabelText = p.label
-                                editingHandleText = p.handle.orEmpty()
-                                editingError = null
-                            }) {
-                                Text("Edit", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = {
+                                    editingPersonaKey = p.didKey
+                                    editingLabelText = p.label
+                                    editingHandleText = p.handle.orEmpty()
+                                    editingError = null
+                                }) {
+                                    Text("Edit", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                if (p.index >= 2L && !p.isPublicPersona) {
+                                    TextButton(
+                                        onClick = {
+                                            if (editingPersonaKey == p.didKey) {
+                                                editingPersonaKey = null
+                                                editingError = null
+                                            }
+                                            onIntent(EnclaveIntent.ArchivePersona(p.didKey))
+                                        },
+                                        modifier = Modifier.semantics {
+                                            contentDescription = "Archive ${p.label}"
+                                        }
+                                    ) {
+                                        Text("Archive", color = WarningYellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1061,6 +1079,98 @@ fun SettingsDialog(
                                     Text("Save Profile", color = Color.White)
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Archived Personas (Advanced Mode only)
+                if (!state.isSimpleMode) {
+                    val archivedPersonas = state.archivedPersonas
+                    if (archivedPersonas.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(20.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "ARCHIVED PERSONAS (${archivedPersonas.size})",
+                                color = colors.textSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Archived Level 2+ personas keep their derivation index reserved and stay hidden from signers and QR pickers until restored.",
+                            color = colors.textSecondary,
+                            fontSize = 11.sp
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        archivedPersonas.forEach { archived ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = colors.well),
+                                shape = RoundedCornerShape(10.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = archived.label,
+                                                color = colors.textPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Surface(
+                                                color = WarningYellow.copy(alpha = 0.14f),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Archived",
+                                                    color = WarningYellow,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = buildString {
+                                                append("Level ${archived.level} • Index ${archived.index}")
+                                                archived.handle?.takeIf { it.isNotBlank() }?.let { h ->
+                                                    append(" • ${if (h.startsWith("@")) h else "@$h"}")
+                                                }
+                                            },
+                                            color = colors.textSecondary,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { onIntent(EnclaveIntent.RestorePersona(archived.didKey)) },
+                                        modifier = Modifier.semantics {
+                                            contentDescription = "Restore ${archived.label}"
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "Restore",
+                                            color = colors.accent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
                         }
                     }
                 }

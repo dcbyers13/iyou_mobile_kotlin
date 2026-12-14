@@ -42,6 +42,8 @@ sealed class EnclaveIntent {
         val handle: String? = null
     ) : EnclaveIntent()
     data class UpdatePersonaHandle(val didKey: String, val handle: String?) : EnclaveIntent()
+    data class ArchivePersona(val didKey: String) : EnclaveIntent()
+    data class RestorePersona(val didKey: String) : EnclaveIntent()
     data class CreateContextualPersona(val label: String? = null, val handle: String? = null) : EnclaveIntent()
     data class RefreshPersonasFromManifest(
         val personas: List<PairingManifestPersona>,

@@ -27,6 +27,7 @@ interface PersonaCacheStore {
     suspend fun saveCachedPersonas(personas: List<Persona>)
     suspend fun updatePersonaLabel(didKey: String, newLabel: String)
     suspend fun updatePersonaProfile(didKey: String, newLabel: String, handle: String?, nip05: String?)
+    suspend fun setPersonaActive(didKey: String, active: Boolean)
     suspend fun upsertManifestPersonas(
         incoming: List<Persona>,
         replaceAll: Boolean = false,
@@ -119,6 +120,23 @@ class FilePersonaCacheStore(
                 handle = handle,
                 nip05 = nip05
             )
+            saveCachedPersonasInternal(updated)
+        }
+    }
+
+    override suspend fun setPersonaActive(didKey: String, active: Boolean) = mutex.withLock {
+        val current = loadCachedPersonasInternal()
+        val idx = current.indexOfFirst { it.didKey == didKey }
+        if (idx >= 0) {
+            val existing = current[idx]
+            if (existing.isRootAnchor || existing.index == 0L || existing.level == 0) {
+                throw EnclaveError.RootAnchorRestricted
+            }
+            if (existing.isPublicPersona || existing.index == 1L || existing.level == 1) {
+                throw EnclaveError.CryptoBridgeFailed("Primary Identity (Level 1) cannot be archived.")
+            }
+            val updated = current.toMutableList()
+            updated[idx] = existing.copy(active = active)
             saveCachedPersonasInternal(updated)
         }
     }

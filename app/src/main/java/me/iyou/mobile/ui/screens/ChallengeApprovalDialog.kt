@@ -33,12 +33,13 @@ fun ChallengeApprovalDialog(
     val signablePersonas = remember(availablePersonas) {
         availablePersonas.filter {
             !it.isRootAnchor &&
+                it.active &&
                 it.level in MobileVerifyRequest.OPERATIONAL_DERIVATION_LEVELS &&
                 it.index > 0L
         }
     }
     val initialPersona = remember(activePersona, signablePersonas) {
-        if (!activePersona.isRootAnchor && activePersona.level > 0 && activePersona.index > 0L) {
+        if (!activePersona.isRootAnchor && activePersona.active && activePersona.level > 0 && activePersona.index > 0L) {
             activePersona
         } else {
             signablePersonas.firstOrNull() ?: activePersona
@@ -46,7 +47,7 @@ fun ChallengeApprovalDialog(
     }
     var selectedPersona by remember(initialPersona) { mutableStateOf(initialPersona) }
     var passphrase by remember { mutableStateOf("") }
-    val canApprove = !selectedPersona.isRootAnchor && selectedPersona.level > 0 && selectedPersona.index > 0L
+    val canApprove = !selectedPersona.isRootAnchor && selectedPersona.active && selectedPersona.level > 0 && selectedPersona.index > 0L
     // Locked: approval runs the unlock ceremony inline first (biometric, or PIN
     // collected below for PIN-gated modes), then signs in the same action.
     val isLocked = status is EnclaveStatus.Locked

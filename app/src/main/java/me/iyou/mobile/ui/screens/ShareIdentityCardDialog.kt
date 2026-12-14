@@ -44,7 +44,7 @@ fun ShareIdentityCardDialog(
     onDismiss: () -> Unit
 ) {
     val nonL0Personas = remember(availablePersonas) {
-        availablePersonas.filter { !it.isRootAnchor }
+        availablePersonas.filter { !it.isRootAnchor && it.active }
     }
 
     var trustTier by remember { mutableStateOf(TIER_TRUSTED_ALLIANCE) } // "Level0" or "Level0_5"

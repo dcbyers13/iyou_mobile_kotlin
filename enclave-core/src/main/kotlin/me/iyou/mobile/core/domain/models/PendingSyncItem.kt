@@ -60,7 +60,8 @@ data class PendingSyncItem(
             label: String,
             handle: String? = null,
             nip05: String? = null,
-            profileId: String? = null
+            profileId: String? = null,
+            active: Boolean = false
         ): PendingSyncItem {
             if (derivationIndex <= 0L || level <= 0) {
                 throw EnclaveError.RootAnchorRestricted
@@ -80,7 +81,7 @@ data class PendingSyncItem(
                 put("label", label)
                 put("level", level)
                 put("name", label)
-                put("active", false)
+                put("active", active)
                 if (resolvedNip05 != null) {
                     put("nip05", resolvedNip05)
                 }

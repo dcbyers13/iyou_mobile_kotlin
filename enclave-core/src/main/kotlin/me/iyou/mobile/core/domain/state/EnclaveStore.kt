@@ -285,6 +285,12 @@ class EnclaveStore(
                     handle = intent.handle
                 )
             }
+            is EnclaveIntent.ArchivePersona -> {
+                setPersonaActiveInternal(didKey = intent.didKey, targetActive = false)
+            }
+            is EnclaveIntent.RestorePersona -> {
+                setPersonaActiveInternal(didKey = intent.didKey, targetActive = true)
+            }
             is EnclaveIntent.RefreshPersonasFromManifest -> {
                 refreshPersonasFromManifestInternal(intent.personas, intent.removedProfileIds)
             }
@@ -295,7 +301,14 @@ class EnclaveStore(
                     }
                     val (cleanHandle, derivedNip05) = Persona.normalizeHandle(intent.handle)
                     val seed = sessionManager.getUnlockedSeed()
-                    val maxIndex = _state.value.availablePersonas.map { it.index }.maxOrNull() ?: 1L
+                    val cachedIndices = try {
+                        personaCacheStore.loadCachedPersonas().map { it.index }
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    // Compute max(derivationIndex) + 1 across both active and archived personas
+                    // so archived indices are never recycled.
+                    val maxIndex = (_state.value.availablePersonas.map { it.index } + cachedIndices).maxOrNull() ?: 1L
                     val nextIndex = maxOf(maxIndex + 1L, 2L)
                     val derived = cryptoBridge.derivePersona(seed, nextIndex)
                     val customLabel = intent.label?.trim()
@@ -508,6 +521,10 @@ class EnclaveStore(
                 }
                 if (target.isRootAnchor) {
                     _state.value = _state.value.copy(error = EnclaveError.RootAnchorRestricted)
+                } else if (!target.active) {
+                    _state.value = _state.value.copy(
+                        error = EnclaveError.CryptoBridgeFailed("Archived persona must be restored before selecting.")
+                    )
                 } else {
                     _state.value = _state.value.copy(activePersona = target)
                 }
@@ -517,6 +534,10 @@ class EnclaveStore(
                 if (target != null) {
                     if (target.isRootAnchor) {
                         _state.value = _state.value.copy(error = EnclaveError.RootAnchorRestricted)
+                    } else if (!target.active) {
+                        _state.value = _state.value.copy(
+                            error = EnclaveError.CryptoBridgeFailed("Archived persona must be restored before selecting.")
+                        )
                     } else {
                         _state.value = _state.value.copy(activePersona = target)
                     }
@@ -1046,6 +1067,7 @@ class EnclaveStore(
             val cachedPersonas = personaCacheStore.loadCachedPersonas()
             val hasDependentLeaf = cachedPersonas.any { it.isDependentLeaf }
             val active = cachedPersonas.firstOrNull { it.isPublicPersona }
+                ?: cachedPersonas.firstOrNull { !it.isRootAnchor && it.active }
                 ?: cachedPersonas.firstOrNull { !it.isRootAnchor }
                 ?: Persona(level = 1, index = 1, didKey = "did:key:z6MkuLockedPlaceholder", label = "Public Persona")
 
@@ -1270,6 +1292,80 @@ class EnclaveStore(
             _state.value = _state.value.copy(error = e)
         } catch (e: Exception) {
             _state.value = _state.value.copy(error = EnclaveError.CryptoBridgeFailed(e.message ?: "Update profile failed"))
+        }
+    }
+
+    private suspend fun setPersonaActiveInternal(didKey: String, targetActive: Boolean) {
+        try {
+            var existing = _state.value.availablePersonas.firstOrNull { it.didKey == didKey }
+            if (existing == null) {
+                existing = personaCacheStore.loadCachedPersonas().firstOrNull { it.didKey == didKey }
+            }
+            if (existing == null) {
+                // Explicitly reject Level 0 DID even though Level 0 is excluded from cached signable personas.
+                val rootDid = try {
+                    val seed = sessionManager.getUnlockedSeed()
+                    cryptoBridge.derivePersona(seed, 0).didKey
+                } catch (_: Exception) {
+                    null
+                }
+                if (rootDid != null && rootDid == didKey) {
+                    throw EnclaveError.RootAnchorRestricted
+                }
+                throw EnclaveError.InvalidChallengeUri("Persona not found for DID $didKey")
+            }
+            if (existing.isRootAnchor || existing.index == 0L || existing.level == 0) {
+                throw EnclaveError.RootAnchorRestricted
+            }
+            if (existing.isPublicPersona || existing.index == 1L || existing.level == 1) {
+                throw EnclaveError.CryptoBridgeFailed(
+                    "Primary Identity (Level 1) cannot be archived or restored."
+                )
+            }
+
+            personaCacheStore.setPersonaActive(didKey = didKey, active = targetActive)
+
+            val updatedTarget = existing.copy(active = targetActive)
+            val updatedPersonas = if (_state.value.availablePersonas.any { it.didKey == didKey }) {
+                _state.value.availablePersonas.map { p ->
+                    if (p.didKey == didKey) updatedTarget else p
+                }
+            } else {
+                personaCacheStore.loadCachedPersonas()
+            }
+
+            val updatedActive = if (!targetActive && _state.value.activePersona.didKey == didKey) {
+                updatedPersonas.firstOrNull { it.isPublicPersona }
+                    ?: updatedPersonas.firstOrNull { !it.isRootAnchor && it.index == 1L }
+                    ?: updatedPersonas.firstOrNull { !it.isRootAnchor && it.active }
+                    ?: _state.value.activePersona
+            } else if (targetActive && _state.value.activePersona.didKey == didKey) {
+                updatedTarget
+            } else {
+                _state.value.activePersona
+            }
+
+            homeSyncOutboxStore.enqueuePersonaUpdate(updatedTarget)
+
+            _state.value = _state.value.copy(
+                availablePersonas = updatedPersonas,
+                activePersona = updatedActive,
+                pendingSyncCount = homeSyncOutboxStore.listPendingItems().size,
+                statusMessage = if (targetActive) {
+                    "Restored ${updatedTarget.label}"
+                } else {
+                    "Archived ${updatedTarget.label}"
+                },
+                error = null
+            )
+        } catch (e: EnclaveError) {
+            _state.value = _state.value.copy(error = e)
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(
+                error = EnclaveError.CryptoBridgeFailed(
+                    e.message ?: if (targetActive) "Restore persona failed" else "Archive persona failed"
+                )
+            )
         }
     }
 
@@ -1557,11 +1653,12 @@ class EnclaveStore(
         if (refreshed.isNullOrEmpty()) return
 
         val previousActive = _state.value.activePersona
-        val matchingActive = refreshed.firstOrNull { it.profileId == previousActive.profileId }
+        val matchingActive = refreshed.firstOrNull { it.profileId == previousActive.profileId && it.active }
             ?: refreshed.firstOrNull {
-                it.didKey == previousActive.didKey || it.index == previousActive.index
+                (it.didKey == previousActive.didKey || it.index == previousActive.index) && it.active
             }
             ?: refreshed.firstOrNull { it.isPublicPersona }
+            ?: refreshed.firstOrNull { !it.isRootAnchor && it.active }
             ?: refreshed.firstOrNull()
             ?: previousActive
 
@@ -1825,8 +1922,8 @@ class EnclaveStore(
 
         personas.sortBy { it.index }
 
-        val active = personas.firstOrNull { it.profileId == _state.value.activePersona.profileId }
-            ?: personas.firstOrNull { it.didKey == _state.value.activePersona.didKey }
+        val active = personas.firstOrNull { it.profileId == _state.value.activePersona.profileId && it.active }
+            ?: personas.firstOrNull { it.didKey == _state.value.activePersona.didKey && it.active }
             ?: l1
 
         personaCacheStore.saveCachedPersonas(personas)

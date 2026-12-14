@@ -223,7 +223,7 @@ fun VaultDashboardScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        state.availablePersonas.filter { !it.isRootAnchor }.forEach { persona ->
+                        state.availablePersonas.filter { !it.isRootAnchor && it.active }.forEach { persona ->
                             PersonaRowItem(
                                 persona = persona,
                                 isActive = persona.didKey == state.activePersona.didKey,
@@ -430,7 +430,7 @@ fun VaultDashboardScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    state.availablePersonas.filter { !it.isRootAnchor }.forEach { persona ->
+                    state.availablePersonas.filter { !it.isRootAnchor && it.active }.forEach { persona ->
                         PersonaRowItem(
                             persona = persona,
                             isActive = persona.didKey == state.activePersona.didKey,
@@ -773,11 +773,11 @@ fun InlineMyContactQrPane(
     activePersona: Persona
 ) {
     val shareablePersonas = remember(availablePersonas) {
-        availablePersonas.filter { !it.isRootAnchor }
+        availablePersonas.filter { !it.isRootAnchor && it.active }
     }
     var selectedPersonaDid by remember {
         mutableStateOf(
-            if (!activePersona.isRootAnchor) activePersona.didKey
+            if (!activePersona.isRootAnchor && activePersona.active) activePersona.didKey
             else shareablePersonas.firstOrNull { it.isPublicPersona }?.didKey ?: ""
         )
     }
@@ -1185,7 +1185,7 @@ fun SimpleModeCard(
 ) {
     val colors = LocalEnclaveColors.current
     val signablePersonas = remember(state.availablePersonas, state.activePersona) {
-        val filtered = (state.personas.ifEmpty { state.availablePersonas }).filter { !it.isRootAnchor }
+        val filtered = (state.personas.ifEmpty { state.availablePersonas }).filter { !it.isRootAnchor && it.active }
         if (filtered.isEmpty()) listOf(state.activePersona) else filtered
     }
 

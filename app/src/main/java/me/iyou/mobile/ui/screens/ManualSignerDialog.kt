@@ -43,12 +43,13 @@ fun ManualSignerDialog(
     val signablePersonas = remember(state.availablePersonas) {
         state.availablePersonas.filter {
             !it.isRootAnchor &&
+                it.active &&
                 it.level in MobileVerifyRequest.OPERATIONAL_DERIVATION_LEVELS &&
                 it.index > 0L
         }
     }
     val initialPersona = remember(state.activePersona, signablePersonas) {
-        if (!state.activePersona.isRootAnchor && state.activePersona.level > 0 && state.activePersona.index > 0L) {
+        if (!state.activePersona.isRootAnchor && state.activePersona.active && state.activePersona.level > 0 && state.activePersona.index > 0L) {
             state.activePersona
         } else {
             signablePersonas.firstOrNull() ?: state.activePersona
@@ -57,6 +58,7 @@ fun ManualSignerDialog(
     var selectedPersona by remember(initialPersona) { mutableStateOf(initialPersona) }
     val canSign = input.isNotBlank() &&
         !selectedPersona.isRootAnchor &&
+        selectedPersona.active &&
         selectedPersona.level > 0 &&
         selectedPersona.index > 0L
 

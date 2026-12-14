@@ -119,6 +119,14 @@ data class EnclaveViewState(
     val personas: List<Persona>
         get() = availablePersonas
 
+    /** Active non-L0 personas eligible for dashboard display, QR sharing, and signing. */
+    val activePersonas: List<Persona>
+        get() = availablePersonas.filter { !it.isRootAnchor && it.active }
+
+    /** Archived Level 2+ personas retained in cache to preserve derivation index monotonicity. */
+    val archivedPersonas: List<Persona>
+        get() = availablePersonas.filter { !it.isRootAnchor && it.index >= 2L && !it.active }
+
     val isUnlocked: Boolean
         get() = status is EnclaveStatus.Unlocked
 

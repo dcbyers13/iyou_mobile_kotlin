@@ -43,12 +43,12 @@ fun MyContactQrDialog(
     onDismiss: () -> Unit
 ) {
     val shareablePersonas = remember(availablePersonas) {
-        availablePersonas.filter { !it.isRootAnchor }
+        availablePersonas.filter { !it.isRootAnchor && it.active }
     }
 
     var selectedPersonaDid by remember {
         mutableStateOf(
-            if (!activePersona.isRootAnchor) activePersona.didKey
+            if (!activePersona.isRootAnchor && activePersona.active) activePersona.didKey
             else shareablePersonas.firstOrNull { it.isPublicPersona }?.didKey
                 ?: shareablePersonas.firstOrNull()?.didKey ?: ""
         )
