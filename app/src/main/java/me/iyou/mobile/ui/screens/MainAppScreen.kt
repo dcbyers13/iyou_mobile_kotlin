@@ -72,6 +72,23 @@ fun MainAppScreen(
         onIntent(EnclaveIntent.DismissEventSignResult)
     }
 
+    // Automatic caller return after OOB approval: HTTP 200 from
+    // /auth/mobile-verify/ populates the one-shot post-challenge return URL;
+    // hand straight back to the calling browser/app, then consume it.
+    // (The approval dialog dismisses itself via pendingChallenge == null.)
+    LaunchedEffect(state.postChallengeReturnUrl) {
+        val returnUrl = state.postChallengeReturnUrl ?: return@LaunchedEffect
+        try {
+            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(returnUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(viewIntent)
+        } catch (_: Exception) {
+            // Keep the success dialog's Return fallback visible if no browser handler exists.
+        }
+        onIntent(EnclaveIntent.ClearPostChallengeReturnUrl)
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         when (state.status) {
             is EnclaveStatus.Booting -> {
@@ -495,6 +512,7 @@ fun MainAppScreen(
             val nextUrl = (state.status as EnclaveStatus.ChallengeSuccess).nextUrlString
             ChallengeSuccessDialog(
                 nextUrl = nextUrl,
+                returnUrl = state.lastApprovedChallengeReturnUrl ?: nextUrl,
                 onDismiss = { onIntent(EnclaveIntent.DismissChallengeSuccess) }
             )
         }

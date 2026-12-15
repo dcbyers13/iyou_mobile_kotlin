@@ -1511,9 +1511,11 @@ fun PassphraseUnlockDialog(
 @Composable
 fun ChallengeSuccessDialog(
     nextUrl: String?,
+    returnUrl: String? = null,
     onDismiss: () -> Unit
 ) {
     val colors = LocalEnclaveColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     Dialog(onDismissRequest = onDismiss) {
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -1547,6 +1549,37 @@ fun ChallengeSuccessDialog(
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
+
+                val effectiveReturnUrl = returnUrl ?: nextUrl
+                if (!effectiveReturnUrl.isNullOrEmpty()) {
+                    val returnHost = try {
+                        Uri.parse(effectiveReturnUrl).host ?: "Service"
+                    } catch (_: Exception) {
+                        "Service"
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        Uri.parse(effectiveReturnUrl)
+                                    ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                )
+                            } catch (_: Exception) {
+                                // No browser handler installed; Done remains available.
+                            }
+                            onDismiss()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accent),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.accent.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Return to $returnHost")
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
 
                 Button(
                     onClick = onDismiss,

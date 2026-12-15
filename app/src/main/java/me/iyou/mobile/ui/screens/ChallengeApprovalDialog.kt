@@ -9,6 +9,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -47,6 +49,7 @@ fun ChallengeApprovalDialog(
     }
     var selectedPersona by remember(initialPersona) { mutableStateOf(initialPersona) }
     var passphrase by remember { mutableStateOf("") }
+    var hasApproved by remember { mutableStateOf(false) }
     val canApprove = !selectedPersona.isRootAnchor && selectedPersona.active && selectedPersona.level > 0 && selectedPersona.index > 0L
     // Locked: approval runs the unlock ceremony inline first (biometric, or PIN
     // collected below for PIN-gated modes), then signs in the same action.
@@ -205,7 +208,7 @@ fun ChallengeApprovalDialog(
                 } else if (isLocked) {
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "Approving will unlock with biometrics first, then sign this request.",
+                        text = "Approving will unlock with Biometrics first, then sign this request.",
                         color = colors.textSecondary,
                         fontSize = 12.sp
                     )
@@ -227,21 +230,32 @@ fun ChallengeApprovalDialog(
                         Text("Reject")
                     }
 
+                    val requiresPin = isLocked && unlockMode.requiresPassphrase
+                    val approveLabel = when {
+                        hasApproved -> "Approved — Returning..."
+                        requiresPin -> "Unlock & Approve"
+                        else -> "Approve & Sign with Biometrics"
+                    }
                     Button(
                         onClick = {
-                            if (!canApprove) return@Button
-                            if (isLocked && unlockMode.requiresPassphrase) {
+                            if (!canApprove || hasApproved) return@Button
+                            hasApproved = true
+                            if (requiresPin) {
                                 onApproveWithPassphrase(passphrase, selectedPersona)
                             } else {
                                 onApprove(selectedPersona)
                             }
                         },
-                        enabled = canApprove,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+                        enabled = canApprove && !hasApproved,
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { contentDescription = approveLabel },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (hasApproved) EmeraldGreen else colors.accent
+                        ),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text(if (isLocked) "Unlock & Approve" else "Approve")
+                        Text(approveLabel)
                     }
                 }
             }

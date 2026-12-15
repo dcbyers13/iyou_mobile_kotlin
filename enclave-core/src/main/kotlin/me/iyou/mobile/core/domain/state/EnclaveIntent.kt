@@ -87,6 +87,8 @@ sealed class EnclaveIntent {
     ) : EnclaveIntent()
 
     object RejectChallenge : EnclaveIntent()
+    /** Consumes the one-shot post-approval browser return URL after the caller handoff fires. */
+    object ClearPostChallengeReturnUrl : EnclaveIntent()
 
     /** Approve an inbound `iyouauth://sign-event` Nostr event signing request (inline biometric unlock if locked). */
     data class ApproveEventSign(val request: NostrEventSignRequest, val persona: Persona) : EnclaveIntent()

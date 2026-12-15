@@ -588,6 +588,11 @@ fun EventSignApprovalDialog(
                         Text("Reject", fontWeight = FontWeight.SemiBold)
                     }
 
+                    val signLabel = if (requiresInlinePassphrase) {
+                        "Unlock & Sign"
+                    } else {
+                        "Approve & Sign with Biometrics"
+                    }
                     Button(
                         onClick = {
                             if (!canApprove) return@Button
@@ -600,7 +605,7 @@ fun EventSignApprovalDialog(
                         enabled = canApprove,
                         modifier = Modifier
                             .weight(1.3f)
-                            .semantics { contentDescription = "Approve and Sign Nostr event" },
+                            .semantics { contentDescription = signLabel },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accent,
                             contentColor = Color.White
@@ -608,7 +613,7 @@ fun EventSignApprovalDialog(
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text(
-                            text = if (isLocked) "Unlock & Sign" else "Approve & Sign",
+                            text = signLabel,
                             fontWeight = FontWeight.Bold
                         )
                     }

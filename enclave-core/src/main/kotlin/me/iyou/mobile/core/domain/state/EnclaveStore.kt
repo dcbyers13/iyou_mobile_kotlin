@@ -600,10 +600,15 @@ class EnclaveStore(
                                 _state.value = _state.value.copy(
                                     pendingPostOnboardingDeepLink = DeepLinkAction.AuthChallengeAction(route.challenge),
                                     pendingChallenge = null,
+                                    postChallengeReturnUrl = null,
                                     error = null
                                 )
                             } else {
-                                _state.value = _state.value.copy(pendingChallenge = route.challenge, error = null)
+                                _state.value = _state.value.copy(
+                                    pendingChallenge = route.challenge,
+                                    postChallengeReturnUrl = null,
+                                    error = null
+                                )
                             }
                         }
                         is ParsedRoute.SignEventRoute -> {
@@ -810,8 +815,12 @@ class EnclaveStore(
             is EnclaveIntent.RejectChallenge -> {
                 _state.value = _state.value.copy(
                     pendingChallenge = null,
+                    postChallengeReturnUrl = null,
                     statusMessage = "Challenge Rejected"
                 )
+            }
+            is EnclaveIntent.ClearPostChallengeReturnUrl -> {
+                _state.value = _state.value.copy(postChallengeReturnUrl = null)
             }
             is EnclaveIntent.ApproveEventSign -> {
                 if (isUninitializedForDeepLink()) {
@@ -879,7 +888,11 @@ class EnclaveStore(
                 } else {
                     EnclaveStatus.Locked
                 }
-                _state.value = _state.value.copy(status = nextStatus)
+                _state.value = _state.value.copy(
+                    status = nextStatus,
+                    postChallengeReturnUrl = null,
+                    lastApprovedChallengeReturnUrl = null
+                )
             }
             is EnclaveIntent.ProbeRelay -> {
                 val status = relayProber.probe(_state.value.activeRelayUrl)
@@ -1132,6 +1145,7 @@ class EnclaveStore(
             is DeepLinkAction.AuthChallengeAction -> _state.value.copy(
                 pendingPostOnboardingDeepLink = null,
                 pendingChallenge = action.challenge,
+                postChallengeReturnUrl = null,
                 statusMessage = "Resumed sign-in request after Pocket Enclave setup",
                 error = null
             )
@@ -1321,8 +1335,14 @@ class EnclaveStore(
         try {
             val response = signChallengeUseCase.execute(challenge, persona)
             if (response.solved) {
+                val returnUrl = buildPostChallengeReturnUrl(
+                    challenge = challenge,
+                    allowLoopbackHttp = deepLinkRouter.allowLoopbackHttp
+                )
                 _state.value = _state.value.copy(
                     pendingChallenge = null,
+                    postChallengeReturnUrl = returnUrl,
+                    lastApprovedChallengeReturnUrl = returnUrl,
                     status = EnclaveStatus.ChallengeSuccess(challenge.nextUrlString),
                     statusMessage = "Authentication Solved: Sovereign Tier Promoted",
                     error = null
@@ -2105,6 +2125,97 @@ class EnclaveStore(
     }
 
     companion object {
+        /**
+         * Builds the browser-handoff return URL after an OOB challenge verifies
+         * with HTTP 200.
+         *
+         * Format: `{idpOrigin}/auth/mobile-return/{challengeString}/` (appending
+         * `?next={encoded_next}` when a valid `challenge.nextUrl` is present),
+         * or falls back to `validatedNext ?: idpOrigin`. Enforces
+         * [DeepLinkRouter.validateOrigin] so insecure HTTP targets fail closed
+         * (`null` for an invalid origin; an invalid `next` is stripped, keeping
+         * the clean HTTPS mobile-return URL).
+         */
+        fun buildPostChallengeReturnUrl(
+            challenge: AuthChallenge,
+            allowLoopbackHttp: Boolean = false
+        ): String? {
+            val origin = try {
+                challenge.idpOrigin
+            } catch (_: Exception) {
+                return null
+            }
+            try {
+                DeepLinkRouter.validateOrigin(origin, allowLoopbackHttp)
+            } catch (_: Exception) {
+                return null
+            }
+
+            val validatedNext = challenge.nextUrl?.takeIf { next ->
+                try {
+                    DeepLinkRouter.validateOrigin(next, allowLoopbackHttp)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+
+            val cleanChallenge = challenge.challengeIdString.trim()
+            if (cleanChallenge.isNotEmpty()) {
+                val basePath = origin.path.orEmpty().let {
+                    if (it.endsWith("/")) it.dropLast(1) else it
+                }
+                val encodedChallenge = percentEncodePathSegment(cleanChallenge)
+                val query = validatedNext?.let { "?next=${percentEncodeRfc3986Unreserved(it.toString())}" } ?: ""
+                val constructed = StringBuilder()
+                    .append(origin.scheme)
+                    .append("://")
+                    .append(origin.authority)
+                    .append(basePath)
+                    .append("/auth/mobile-return/")
+                    .append(encodedChallenge)
+                    .append("/")
+                    .append(query)
+                    .toString()
+                val valid = try {
+                    DeepLinkRouter.validateOrigin(java.net.URI.create(constructed), allowLoopbackHttp)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+                if (valid) return constructed
+            }
+
+            return validatedNext?.toString() ?: origin.toString()
+        }
+
+        /** RFC 3986 path-segment encoding (unreserved + sub-delims minus `/`). */
+        private fun percentEncodePathSegment(value: String): String {
+            val allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~!$&'()*+,;=:@"
+            return percentEncode(value, allowed)
+        }
+
+        /** RFC 3986 unreserved-only encoding used for the `?next=` query value. */
+        private fun percentEncodeRfc3986Unreserved(value: String): String {
+            val allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+            return percentEncode(value, allowed)
+        }
+
+        private fun percentEncode(value: String, allowedChars: String): String {
+            val allowed = allowedChars.toSet()
+            val out = StringBuilder()
+            for (byte in value.toByteArray(StandardCharsets.UTF_8)) {
+                val unsigned = byte.toInt() and 0xFF
+                val ch = unsigned.toChar()
+                if (unsigned < 128 && allowed.contains(ch)) {
+                    out.append(ch)
+                } else {
+                    out.append('%').append("%02X".format(unsigned))
+                }
+            }
+            return out.toString()
+        }
+
         /** Accepts raw envelope JSON or base64/base64url-encoded envelope JSON. */
         fun decodeManifestSyncEnvelope(rawPayload: String): String? {
             val trimmed = rawPayload.trim()
@@ -2448,6 +2559,8 @@ class EnclaveStore(
             hasBackedUpVault = false,
             isDependentLeaf = false,
             guardianDid = null,
+            postChallengeReturnUrl = null,
+            lastApprovedChallengeReturnUrl = null,
             recoveryShardBundles = emptyList(),
             isStepUpLockActive = false,
             hasConfiguredPin = false,

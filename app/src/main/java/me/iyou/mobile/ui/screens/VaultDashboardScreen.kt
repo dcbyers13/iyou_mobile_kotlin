@@ -1093,7 +1093,12 @@ fun VaultBottomActionGate(
     onIntent: (EnclaveIntent) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val unlockLabel = if (state.isSimpleMode) "Unlock Vault" else "Unlock Enclave"
+    val requiresPinUnlock = state.unlockMode.requiresPassphrase ||
+        (state.isStepUpLockActive && state.hasConfiguredPin)
+    val unlockLabel = when {
+        requiresPinUnlock -> if (state.isSimpleMode) "Unlock Vault with PIN" else "Unlock Enclave with PIN"
+        else -> "Unlock with Biometrics"
+    }
     val lockLabel = if (state.isSimpleMode) "Lock Vault (Panic Lock)" else "Panic Lock (Purge Memory)"
 
     if (state.isUnlocked) {
@@ -1648,7 +1653,14 @@ fun ActivePersonaCard(
                 }
 
                 TextButton(
-                    onClick = if (isUnlocked) onLockClick else onUnlockClick
+                    onClick = if (isUnlocked) onLockClick else onUnlockClick,
+                    modifier = Modifier.semantics {
+                        contentDescription = if (isUnlocked) {
+                            "Lock Sovereign Enclave"
+                        } else {
+                            "Unlock with Biometrics"
+                        }
+                    }
                 ) {
                     Icon(
                         if (isUnlocked) Icons.Default.Lock else Icons.Default.LockOpen,

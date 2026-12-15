@@ -101,6 +101,14 @@ data class EnclaveViewState(
     ),
     val availablePersonas: List<Persona> = emptyList(),
     val pendingChallenge: AuthChallenge? = null,
+    /**
+     * One-shot browser-handoff return URL (`{idpOrigin}/auth/mobile-return/{challenge}/?next=...`)
+     * populated after HTTP 200 verification so the UI can immediately switch back to the
+     * calling browser/app. Cleared via `ClearPostChallengeReturnUrl` once consumed.
+     */
+    val postChallengeReturnUrl: String? = null,
+    /** Most recently approved OOB challenge return URL, retained for banner fallback until dismissed. */
+    val lastApprovedChallengeReturnUrl: String? = null,
     // Inbound `iyouauth://sign-event` Nostr event signing request awaiting explicit approval.
     val pendingEventSignRequest: NostrEventSignRequest? = null,
     // Output of the most recent approved `iyouauth://sign-event` ceremony (used for return_url redirect).
