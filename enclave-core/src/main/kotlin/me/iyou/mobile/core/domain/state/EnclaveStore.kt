@@ -1508,31 +1508,72 @@ class EnclaveStore(
         _state.value = _state.value.copy(isSyncingOutbox = true)
         try {
             val seed = sessionManager.getUnlockedSeed()
-            val targetHome = _state.value.pairedHomeDeviceDid?.takeIf { it.isNotBlank() } ?: "did:key:z6MkDesktopEnclave"
-            // Push: drain the signed outbox to iyou_home first.
-            val result = homeSyncFlushService.flushOutbox(
-                seed = seed,
-                deviceDerivationIndex = 1L,
-                targetHomeDid = targetHome,
-                relayEndpoints = _state.value.relayEndpoints,
-                timeoutSeconds = 4.0
-            )
-            val remaining = homeSyncOutboxStore.listPendingItems().size
 
-            // Pull: fetch the latest kind 30078 manifest sync and reconcile.
+            // Push (isolated): drain the signed outbox to iyou_home first. A
+            // push failure must never abort the pull below — the pull is what
+            // self-heals personas after a reinstall, when no home is paired yet.
+            val targetHome = _state.value.pairedHomeDeviceDid?.trim().orEmpty()
+            var pushMessage = "Outbox empty"
+            var pushFailedCount = 0
+            var pushFailure: String? = null
+            var offlineSyncQrPayload: String? = null
+            val pushSkippedNoHome = targetHome.isEmpty()
+            if (pushSkippedNoHome) {
+                // Skip cleanly: never address a delta `p` tag to this device.
+                pushMessage = "push skipped (no paired home device)"
+            } else {
+                try {
+                    val result = homeSyncFlushService.flushOutbox(
+                        seed = seed,
+                        deviceDerivationIndex = 1L,
+                        targetHomeDid = targetHome,
+                        relayEndpoints = _state.value.relayEndpoints,
+                        timeoutSeconds = 12.0
+                    )
+                    pushFailedCount = result.remainingCount
+                    offlineSyncQrPayload = result.offlinePayloadUri
+                    pushMessage = if (result.remainingCount > 0 || result.flushedCount > 0) {
+                        result.message
+                    } else {
+                        "Outbox empty"
+                    }
+                } catch (e: Exception) {
+                    pushFailure = e.message ?: "push failed"
+                    pushMessage = "push failed: $pushFailure"
+                }
+            }
+            val pendingUnpushed = pushSkippedNoHome && homeSyncOutboxStore.listPendingItems().isNotEmpty()
+
+            // Pull (always runs when the seed is unlocked): fetch the latest
+            // kind 30078 manifest sync addressed to the Level 1 device DID and
+            // reconcile. Not gated on `pairedHomeDeviceDid` — after a reinstall
+            // the preferences file (and with it the paired home DID) is gone
+            // while the Keystore root seed survives, so this pull is the
+            // post-reinstall self-heal path for Level 2+ personas.
             val deviceDid = _state.value.availablePersonas.firstOrNull { it.index == 1L }?.didKey
                 ?: _state.value.activePersona.didKey
             val pullOutcome = homeSyncFlushService.pullLatestManifestSync(
                 seed = seed,
                 deviceDid = deviceDid,
                 relayEndpoints = _state.value.relayEndpoints,
-                timeoutSeconds = 4.0
+                timeoutSeconds = 12.0
             )
             var pullFailure: String? = null
             var pullApplied = false
             when (pullOutcome) {
                 is me.iyou.mobile.core.network.ManifestPullOutcome.Applied -> {
                     pullApplied = true
+                    // Post-reinstall recovery: if the sealed manifest carries the
+                    // home DID and none is currently paired, restore it so the UI
+                    // exits standalone mode and outbound deltas can push again
+                    // without re-pairing.
+                    if (_state.value.pairedHomeDeviceDid == null && !_state.value.isDependentLeaf) {
+                        val homeDid = pullOutcome.payload.homeDeviceDid?.trim()?.takeIf { it.isNotEmpty() }
+                        if (homeDid != null) {
+                            preferencesStore.savePairedHomeDeviceDid(homeDid)
+                            _state.value = _state.value.copy(pairedHomeDeviceDid = homeDid)
+                        }
+                    }
                     refreshPersonasFromManifestInternal(
                         manifestPersonas = pullOutcome.payload.personas,
                         removedProfileIds = pullOutcome.payload.removedProfileIds,
@@ -1546,13 +1587,9 @@ class EnclaveStore(
                 }
             }
 
-            val failedCount = result.remainingCount
-            val pushPart = when {
-                failedCount > 0 -> result.message
-                result.flushedCount > 0 -> result.message
-                else -> "Outbox empty"
-            }
-            if (failedCount == 0 && pullFailure == null) {
+            val fullySuccessful = pushFailedCount == 0 && pushFailure == null &&
+                pullFailure == null && !pendingUnpushed
+            if (fullySuccessful) {
                 // Only a fully successful push+pull advances "Last synced".
                 val pullPart = if (pullApplied) {
                     "pulled manifest from iyou_home"
@@ -1563,17 +1600,18 @@ class EnclaveStore(
                     isSyncingOutbox = false,
                     lastSyncedAt = System.currentTimeMillis(),
                     pendingSyncCount = homeSyncOutboxStore.listPendingItems().size,
-                    offlineSyncQrPayload = result.offlinePayloadUri,
-                    statusMessage = "$pushPart · $pullPart",
+                    offlineSyncQrPayload = offlineSyncQrPayload,
+                    statusMessage = "$pushMessage · $pullPart",
                     error = null
                 )
             } else {
-                val pullPart = pullFailure?.let { "manifest pull failed: $it" } ?: "manifest pull skipped"
+                val pullPart = pullFailure?.let { "manifest pull failed: $it" }
+                    ?: if (pullApplied) "pulled manifest from iyou_home" else "manifest pull skipped"
                 _state.value = _state.value.copy(
                     isSyncingOutbox = false,
-                    pendingSyncCount = remaining,
-                    offlineSyncQrPayload = result.offlinePayloadUri,
-                    statusMessage = "$pushPart · $pullPart (partial sync)"
+                    pendingSyncCount = homeSyncOutboxStore.listPendingItems().size,
+                    offlineSyncQrPayload = offlineSyncQrPayload,
+                    statusMessage = "$pushMessage · $pullPart (partial sync)"
                 )
             }
         } catch (e: EnclaveError) {
@@ -1838,6 +1876,13 @@ class EnclaveStore(
         try {
             val seed = sessionManager.getUnlockedSeed()
             val payload = cryptoBridge.decryptManifestSync(seed, envelopeJson)
+            if (_state.value.pairedHomeDeviceDid == null && !_state.value.isDependentLeaf) {
+                val homeDid = payload.homeDeviceDid?.trim()?.takeIf { it.isNotEmpty() }
+                if (homeDid != null) {
+                    preferencesStore.savePairedHomeDeviceDid(homeDid)
+                    _state.value = _state.value.copy(pairedHomeDeviceDid = homeDid)
+                }
+            }
             refreshPersonasFromManifestInternal(payload.personas, payload.removedProfileIds)
             _state.value = _state.value.copy(
                 statusMessage = "Manifest Sync Applied (${payload.personas.size} persona(s))",

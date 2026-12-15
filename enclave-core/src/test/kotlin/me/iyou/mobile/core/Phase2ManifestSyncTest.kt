@@ -45,15 +45,26 @@ class Phase2ManifestSyncTest {
     /** Configurable flush-service double for EnclaveStore push+pull tests. */
     private class StubFlushService(
         var flushResult: HomeSyncFlushResult,
-        var pullOutcome: ManifestPullOutcome
+        var pullOutcome: ManifestPullOutcome,
+        var throwOnFlush: Boolean = false
     ) : HomeSyncFlushService {
+        var flushCallCount: Int = 0
+        var pullCallCount: Int = 0
+        var lastFlushTimeoutSeconds: Double? = null
+        var lastPullTimeoutSeconds: Double? = null
+
         override suspend fun flushOutbox(
             seed: SecureSeedBuffer,
             deviceDerivationIndex: Long,
             targetHomeDid: String,
             relayEndpoints: List<String>,
             timeoutSeconds: Double
-        ): HomeSyncFlushResult = flushResult
+        ): HomeSyncFlushResult {
+            flushCallCount += 1
+            lastFlushTimeoutSeconds = timeoutSeconds
+            if (throwOnFlush) throw EnclaveError.RelayUnreachable("stub push failure")
+            return flushResult
+        }
 
         override suspend fun generateOfflineSyncQrPayload(
             seed: SecureSeedBuffer,
@@ -71,7 +82,11 @@ class Phase2ManifestSyncTest {
             deviceDid: String,
             relayEndpoints: List<String>,
             timeoutSeconds: Double
-        ): ManifestPullOutcome = pullOutcome
+        ): ManifestPullOutcome {
+            pullCallCount += 1
+            lastPullTimeoutSeconds = timeoutSeconds
+            return pullOutcome
+        }
     }
 
     private fun tempFile(label: String): File =
@@ -93,6 +108,24 @@ class Phase2ManifestSyncTest {
             homeSyncFlushService = flushService ?: DefaultHomeSyncFlushService(outbox, bridge)
         )
         return Triple(store, personaCache, outbox)
+    }
+
+    /**
+     * Pairs the store with a desktop home DID against its existing root seed
+     * (same-root manifest, so cached personas survive), so the push leg of
+     * `Sync Now` is attempted instead of cleanly skipped.
+     */
+    private suspend fun pairExistingStore(
+        store: EnclaveStore,
+        homeDid: String = "did:key:z6MkDesktopHome"
+    ) {
+        val seed = store.sessionManager.getUnlockedSeed()
+        store.dispatch(
+            EnclaveIntent.ImportManifest(
+                manifest = PairedVaultManifest(rootSeed = seed.copyBytes(), personas = emptyList()),
+                pairedHomeDeviceDid = homeDid
+            )
+        )
     }
 
     private fun manifestPersona(
@@ -285,12 +318,17 @@ class Phase2ManifestSyncTest {
         )
         val (store, _, _) = makeStore(flushService = stub)
         store.dispatch(EnclaveIntent.CreateNewEnclave)
+        pairExistingStore(store)
 
         store.dispatch(EnclaveIntent.FlushHomeSyncOutbox)
 
         val state = store.getState()
         assertNull(state.lastSyncedAt)
         assertTrue(state.statusMessage?.contains("partial sync") == true)
+        assertEquals(1, stub.flushCallCount)
+        assertEquals(1, stub.pullCallCount)
+        assertEquals(12.0, stub.lastFlushTimeoutSeconds)
+        assertEquals(12.0, stub.lastPullTimeoutSeconds)
     }
 
     @Test
@@ -309,6 +347,7 @@ class Phase2ManifestSyncTest {
         )
         val (store, _, _) = makeStore(flushService = stub)
         store.dispatch(EnclaveIntent.CreateNewEnclave)
+        pairExistingStore(store)
 
         store.dispatch(EnclaveIntent.FlushHomeSyncOutbox)
 
@@ -316,6 +355,9 @@ class Phase2ManifestSyncTest {
         assertNotNull(state.lastSyncedAt)
         assertEquals("desktop-uuid-5", state.availablePersonas.first { it.index == 5L }.profileId)
         assertTrue(state.statusMessage?.contains("pulled manifest") == true)
+        assertEquals(1, stub.flushCallCount)
+        assertEquals(12.0, stub.lastFlushTimeoutSeconds)
+        assertEquals(12.0, stub.lastPullTimeoutSeconds)
     }
 
     @Test
@@ -342,7 +384,7 @@ class Phase2ManifestSyncTest {
     @Test
     fun testMockDecryptManifestSyncRoundTripAndGarbageRejection() {
         val bridge = DeterministicMockDidRustBridge()
-        val payloadJson = """{"ver":1,"exported_at":1765400000,"personas":[{"profile_id":"burner-live-1","name":"Live Burner","level":2,"derivation_index":4,"active":false,"handle":"liveburner","nip05":"liveburner@iyou.me","did_key":"did:key:z6MkLive4","nostr_pubkey_hex":"AB12"}],"removed_profile_ids":["ghost-1"]}"""
+        val payloadJson = """{"ver":1,"exported_at":1765400000,"personas":[{"profile_id":"burner-live-1","name":"Live Burner","level":2,"derivation_index":4,"active":false,"handle":"liveburner","nip05":"liveburner@iyou.me","did_key":"did:key:z6MkLive4","nostr_pubkey_hex":"AB12"}],"removed_profile_ids":["ghost-1"],"home_device_did":" did:key:z6MkDesktopHomeNode "}"""
         val envelopeJson = """{"ver":1,"device_did":"did:key:z6MkDeviceRoundTrip","exported_at":1765400000,"nonce_b64":"AAAAAAAAAAAAAAAA","ciphertext_b64":"${Base64.getEncoder().encodeToString(payloadJson.toByteArray())}"}"""
         val seedBuffer = SecureSeedBuffer(ByteArray(32) { (it * 11 + 5).toByte() })
 
@@ -355,6 +397,7 @@ class Phase2ManifestSyncTest {
         assertEquals("did:key:z6MkLive4", payload.personas[0].didKey)
         assertEquals("ab12", payload.personas[0].nostrPubkeyHex)
         assertEquals(listOf("ghost-1"), payload.removedProfileIds)
+        assertEquals("did:key:z6MkDesktopHomeNode", payload.homeDeviceDid)
 
         // Real AES-256-GCM wrong-AAD rejection is covered by the Rust
         // `test_decrypt_manifest_sync_round_trip_and_wrong_aad_rejection` cargo test;
@@ -654,5 +697,171 @@ class Phase2ManifestSyncTest {
         state = store.getState()
         assertTrue(state.pendingMergeCandidates.isEmpty())
         assertTrue(cache.loadCachedPersonas().any { it.profileId == "mob-1" })
+    }
+
+    @Test
+    fun testPostReinstallSyncNowSelfHealsAndRestoresHomeDid() = runBlocking {
+        val healed = manifestPersona(profileId = "desk-healed", name = "Healed Burner", index = 5, handle = "healedfive")
+        val payload = ManifestSyncPayload(
+            ver = 1,
+            exportedAt = 1765400000,
+            personas = listOf(healed),
+            removedProfileIds = emptyList(),
+            homeDeviceDid = "did:key:z6MkDesktopHomeNode"
+        )
+        val stub = StubFlushService(
+            flushResult = HomeSyncFlushResult(
+                flushedCount = 0,
+                remainingCount = 0,
+                isOnlineSuccess = true,
+                message = "Outbox empty"
+            ),
+            pullOutcome = ManifestPullOutcome.Applied(payload)
+        )
+        val (store, _, _) = makeStore(flushService = stub)
+        store.dispatch(EnclaveIntent.CreateNewEnclave)
+        // Reinstall state: Keystore root seed survives, preferences (and the
+        // paired home DID) are gone.
+        assertNull(store.getState().pairedHomeDeviceDid)
+
+        store.dispatch(EnclaveIntent.FlushHomeSyncOutbox)
+
+        var state = store.getState()
+        assertEquals("did:key:z6MkDesktopHomeNode", state.pairedHomeDeviceDid)
+        assertEquals("desk-healed", state.availablePersonas.first { it.index == 5L }.profileId)
+        // Push was skipped cleanly (never addressed to self); pull ran at 12s.
+        assertEquals(0, stub.flushCallCount)
+        assertEquals(1, stub.pullCallCount)
+        assertEquals(12.0, stub.lastPullTimeoutSeconds)
+        assertTrue(state.statusMessage?.contains("pulled manifest") == true)
+        // Restored pairing is persisted for the next cold boot.
+        assertEquals(
+            "did:key:z6MkDesktopHomeNode",
+            store.preferencesStore.loadPairedHomeDeviceDid()
+        )
+
+        // With the home DID restored, a subsequent Sync Now pushes again.
+        store.dispatch(EnclaveIntent.FlushHomeSyncOutbox)
+        assertEquals(1, stub.flushCallCount)
+        assertEquals(12.0, stub.lastFlushTimeoutSeconds)
+        state = store.getState()
+        assertEquals("did:key:z6MkDesktopHomeNode", state.pairedHomeDeviceDid)
+    }
+
+    @Test
+    fun testSyncNowPullContinuesWhenPushThrows() = runBlocking {
+        val pulled = manifestPersona(profileId = "desk-after-throw", name = "After Throw", index = 6, handle = "afterthrow")
+        val payload = ManifestSyncPayload(
+            ver = 1,
+            exportedAt = 1765400000,
+            personas = listOf(pulled),
+            removedProfileIds = emptyList(),
+            homeDeviceDid = null
+        )
+        val stub = StubFlushService(
+            flushResult = HomeSyncFlushResult(
+                flushedCount = 0,
+                remainingCount = 0,
+                isOnlineSuccess = true,
+                message = "unused"
+            ),
+            pullOutcome = ManifestPullOutcome.Applied(payload),
+            throwOnFlush = true
+        )
+        val (store, _, _) = makeStore(flushService = stub)
+        store.dispatch(EnclaveIntent.CreateNewEnclave)
+        pairExistingStore(store)
+
+        store.dispatch(EnclaveIntent.FlushHomeSyncOutbox)
+
+        val state = store.getState()
+        assertEquals(1, stub.flushCallCount)
+        assertEquals(1, stub.pullCallCount)
+        assertEquals("desk-after-throw", state.availablePersonas.first { it.index == 6L }.profileId)
+        assertNull(state.lastSyncedAt)
+        assertTrue(state.statusMessage?.contains("partial sync") == true)
+    }
+
+    @Test
+    fun testFlushSkipsWhenNoTargetHomeDid() = runBlocking {
+        val outbox = FileHomeSyncOutboxStore(tempFile("outbox_skip"))
+        val bridge = DeterministicMockDidRustBridge()
+        val service = DefaultHomeSyncFlushService(outbox, bridge)
+        outbox.enqueueItem(
+            PendingSyncItem(kind = SyncItemKind.PERSONA_UPDATE, payloadJson = """{"derivation_index":2,"label":"Work"}""")
+        )
+
+        val result = service.flushOutbox(
+            seed = SecureSeedBuffer(bridge.generateRootSeed()),
+            deviceDerivationIndex = 1L,
+            targetHomeDid = "   ",
+            relayEndpoints = listOf("ws://127.0.0.1:1"),
+            timeoutSeconds = 12.0
+        )
+
+        assertEquals(0, result.flushedCount)
+        assertEquals(1, result.remainingCount)
+        assertTrue(result.message.contains("Push skipped"))
+        // Item stays queued for a later, correctly addressed push.
+        assertEquals(1, outbox.listPendingItems().size)
+    }
+
+    @Test
+    fun testVerificationCodeNormalization() = runBlocking {
+        // Mock bridge parity (headless tests must not mask case bugs).
+        val bridge = DeterministicMockDidRustBridge()
+        val session = bridge.beginMobilePairing(
+            frameId = "frame-norm-mock",
+            deviceDid = "did:key:z6MkMobile123",
+            deviceName = "Pixel 9 Pro",
+            verificationCode = " a6-jd-3r "
+        )
+        assertTrue(session.ackUri.contains("code=A6JD3R"))
+
+        val eventJson = bridge.buildPairingRelayEvent(
+            frameId = "frame-norm-mock",
+            mobileX25519PubHex = session.mobileX25519PubHex,
+            deviceDid = "did:key:z6MkMobile123",
+            deviceName = "Pixel 9 Pro",
+            verificationCode = "a6JD-3r"
+        )
+        assertTrue(eventJson.contains("\"kind\":24133"))
+        assertTrue(eventJson.contains("A6JD3R"))
+        assertFalse(eventJson.contains("a6JD-3r"))
+
+        // Handshake service canonical form + guard before any network work.
+        assertEquals(
+            "A6JD3R",
+            me.iyou.mobile.core.network.DefaultPairingHandshakeService.normalizedVerificationCode(" a6-jd-3r ")
+        )
+        val guardSession = bridge.beginMobilePairing(
+            frameId = "frame-service-guard",
+            deviceDid = "did:key:z6MkMobile123",
+            deviceName = "Pixel 9 Pro",
+            verificationCode = "A6JD3R"
+        )
+        assertFailsWith<EnclaveError.InvalidPairingPin> {
+            runBlocking {
+                me.iyou.mobile.core.network.DefaultPairingHandshakeService().attemptRelayHandshake(
+                    relayUrl = "wss://relay.iyou.me",
+                    frameId = "frame-service-guard",
+                    session = guardSession,
+                    deviceDid = "did:key:z6MkMobile123",
+                    deviceName = "Pixel 9 Pro",
+                    verificationCode = "ab-12",
+                    timeoutSeconds = 1.0,
+                    cryptoBridge = bridge
+                )
+            }
+        }
+        // Split budget constants: 10s connect, 20s sealed-response default.
+        assertEquals(
+            10.0,
+            me.iyou.mobile.core.network.DefaultPairingHandshakeService.CONNECT_TIMEOUT_SECONDS
+        )
+        assertEquals(
+            20.0,
+            me.iyou.mobile.core.network.DefaultPairingHandshakeService.DEFAULT_TIMEOUT_SECONDS
+        )
     }
 }

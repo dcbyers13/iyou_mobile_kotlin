@@ -141,9 +141,11 @@ class DeterministicMockDidRustBridge : DidRustBridge {
         deviceName: String,
         verificationCode: String
     ): MobilePairingSession {
+        val cleanCode = normalizedVerificationCode(verificationCode)
+        if (cleanCode.length != 6) throw EnclaveError.InvalidPairingPin
         val sessionId = UUID.randomUUID().toString()
         val mobilePubHex = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
-        val ackUri = "iyouhome://pair-ack?frame_id=$frameId&code=$verificationCode&x25519=$mobilePubHex&did=$deviceDid"
+        val ackUri = "iyouhome://pair-ack?frame_id=$frameId&code=$cleanCode&x25519=$mobilePubHex&did=$deviceDid"
         return MobilePairingSession(sessionId = sessionId, mobileX25519PubHex = mobilePubHex, ackUri = ackUri)
     }
 
@@ -154,7 +156,9 @@ class DeterministicMockDidRustBridge : DidRustBridge {
         deviceName: String,
         verificationCode: String
     ): String {
-        return """{"id":"mock_event_id","pubkey":"mock_pubkey","created_at":${System.currentTimeMillis()/1000},"kind":24133,"tags":[["d","$frameId"]],"content":"{\"frame_id\":\"$frameId\",\"mobile_x25519\":\"$mobileX25519PubHex\",\"device_did\":\"$deviceDid\",\"device_name\":\"$deviceName\",\"code\":\"$verificationCode\"}","sig":"mock_sig"}"""
+        val cleanCode = normalizedVerificationCode(verificationCode)
+        if (cleanCode.length != 6) throw EnclaveError.InvalidPairingPin
+        return """{"id":"mock_event_id","pubkey":"mock_pubkey","created_at":${System.currentTimeMillis()/1000},"kind":24133,"tags":[["d","$frameId"]],"content":"{\"mobile_x25519_pub_hex\":\"$mobileX25519PubHex\",\"device_did\":\"$deviceDid\",\"device_name\":\"$deviceName\",\"verification_code\":\"$cleanCode\"}","sig":"mock_sig"}"""
     }
 
     override fun extractSealedEnvelopeFromRelayEvent(eventJson: String): SealedEnvelope {
@@ -333,12 +337,16 @@ class DeterministicMockDidRustBridge : DidRustBridge {
                     nostrPubkeyHex = str("nostr_pubkey_hex")?.lowercase()
                 )
             } ?: emptyList()
+            val homeDeviceDid = (payload["home_device_did"] as? JsonPrimitive)
+                ?.takeIf { it.isString }?.contentOrNull
+                ?.trim()?.takeIf { it.isNotEmpty() }
             return ManifestSyncPayload(
                 ver = payload["ver"]?.jsonPrimitive?.long ?: 1L,
                 exportedAt = payload["exported_at"]?.jsonPrimitive?.long ?: 0L,
                 personas = personas,
                 removedProfileIds = payload["removed_profile_ids"]?.jsonArray
-                    ?.map { it.jsonPrimitive.content } ?: emptyList()
+                    ?.map { it.jsonPrimitive.content } ?: emptyList(),
+                homeDeviceDid = homeDeviceDid
             )
         } catch (e: EnclaveError) {
             throw e
@@ -548,6 +556,10 @@ class DeterministicMockDidRustBridge : DidRustBridge {
             put("sig", sigHex)
         }.toString()
     }
+
+    /** Canonical verification-code form: trimmed, hyphens removed, uppercased (mirrors Rust). */
+    private fun normalizedVerificationCode(code: String): String =
+        code.trim().replace("-", "").uppercase(java.util.Locale.US)
 
     private fun sha256Hex(input: String): String {
         return MessageDigest.getInstance("SHA-256")

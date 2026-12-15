@@ -129,6 +129,11 @@ pub struct ManifestSyncPayloadFfi {
     pub exported_at: i64,
     pub personas: Vec<PairingManifestPersonaFfi>,
     pub removed_profile_ids: Vec<String>,
+    /// Optional `iyou_home` device DID carried in the sealed payload so a
+    /// reinstalled mobile enclave can restore `paired_home_device_did`
+    /// (absent on legacy payloads — `serde(default)` keeps them decodable).
+    #[serde(default)]
+    pub home_device_did: Option<String>,
 }
 
 pub const MANIFEST_SYNC_HKDF_INFO: &[u8] = b"iyou-home/manifest-sync/v1";
@@ -836,6 +841,12 @@ pub fn percent_decode(s: &str) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|e| format!("Invalid UTF-8: {}", e))
 }
 
+/// Canonical verification-code form shared by every pairing transport:
+/// trimmed, hyphen separators removed, uppercased (6 characters).
+pub fn normalize_verification_code(code: &str) -> String {
+    code.trim().replace('-', "").to_uppercase()
+}
+
 pub fn begin_mobile_pairing(
     frame_id: String,
     device_did: String,
@@ -850,7 +861,7 @@ pub fn begin_mobile_pairing(
     if device_did.is_empty() {
         return Err(DidFfiError::InvalidPayload);
     }
-    let code = verification_code.trim().to_uppercase();
+    let code = normalize_verification_code(&verification_code);
     if code.len() != 6 {
         return Err(DidFfiError::InvalidPayload);
     }
@@ -892,6 +903,11 @@ pub fn build_pairing_relay_event(
         .map(|d| d.as_secs())
         .unwrap_or(0);
 
+    let code = normalize_verification_code(&verification_code);
+    if code.len() != 6 {
+        return Err(DidFfiError::InvalidPayload);
+    }
+
     let signing_key = SecpSigningKey::random(&mut rand::rngs::OsRng);
     let pubkey_hex = hex::encode(signing_key.verifying_key().to_bytes());
 
@@ -899,7 +915,7 @@ pub fn build_pairing_relay_event(
         "mobile_x25519_pub_hex": mobile_x25519_pub_hex.trim(),
         "device_did": device_did.trim(),
         "device_name": device_name.trim(),
-        "verification_code": verification_code.trim().to_uppercase(),
+        "verification_code": code,
     });
     let content = serde_json::to_string(&content_json).map_err(|_| DidFfiError::InternalError)?;
 
@@ -1818,11 +1834,19 @@ pub fn decrypt_manifest_sync(
             }
         }
     }
+    // Authenticated (sealed-payload) home DID only; unauthenticated envelope
+    // fields must never be trusted to rebind `paired_home_device_did`.
+    let home_device_did = payload
+        .get("home_device_did")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     Ok(ManifestSyncPayloadFfi {
         ver,
         exported_at: payload_exported_at,
         personas,
         removed_profile_ids,
+        home_device_did,
     })
 }
 
@@ -2572,6 +2596,63 @@ mod tests {
     }
 
     #[test]
+    fn test_verification_code_normalization() {
+        assert_eq!(normalize_verification_code(" a6-jd-3r "), "A6JD3R");
+        let session = begin_mobile_pairing(
+            "frame-norm-rust".to_string(),
+            "did:key:z6MkuTestDevice123".to_string(),
+            "Pixel 9 Pro".to_string(),
+            " a6-jd-3r ".to_string(),
+        )
+        .expect("begin_mobile_pairing must normalize lowercase/hyphenated codes");
+        assert!(session.ack_uri.contains("code=A6JD3R"));
+
+        let event_json = build_pairing_relay_event(
+            "frame-norm-rust".to_string(),
+            session.mobile_x25519_pub_hex.clone(),
+            "did:key:z6MkuTestDevice123".to_string(),
+            "Pixel 9 Pro".to_string(),
+            "a6JD-3r".to_string(),
+        )
+        .expect("build_pairing_relay_event must normalize lowercase/hyphenated codes");
+        assert!(event_json.contains("\"kind\":24133"));
+        assert!(event_json.contains("A6JD3R"));
+        assert!(!event_json.contains("a6JD-3r"));
+
+        assert!(begin_mobile_pairing(
+            "frame-norm-rust".to_string(),
+            "did:key:z6MkuTestDevice123".to_string(),
+            "Pixel 9 Pro".to_string(),
+            "ab-12".to_string(),
+        )
+        .is_err());
+        assert!(build_pairing_relay_event(
+            "frame-norm-rust".to_string(),
+            session.mobile_x25519_pub_hex,
+            "did:key:z6MkuTestDevice123".to_string(),
+            "Pixel 9 Pro".to_string(),
+            "ab-12".to_string(),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn test_decrypt_manifest_sync_restores_home_device_did() {
+        let seed = generate_root_seed();
+        let exported_at: i64 = 1765400000;
+        let payload = json!({
+            "ver": 1,
+            "exported_at": exported_at,
+            "personas": [],
+            "removed_profile_ids": [],
+            "home_device_did": " did:key:z6MkDesktopHomeNode "
+        });
+        let envelope = encrypt_manifest_sync_envelope(&seed, "did:key:z6MkDevice1", exported_at, &payload);
+        let decrypted = decrypt_manifest_sync(seed, envelope).expect("decrypt must succeed");
+        assert_eq!(decrypted.home_device_did.as_deref(), Some("did:key:z6MkDesktopHomeNode"));
+    }
+
+    #[test]
     fn test_decrypt_manifest_sync_round_trip_and_wrong_aad_rejection() {
         let seed = generate_root_seed();
         let device_did = "did:key:z6MkDevice1";
@@ -2612,6 +2693,8 @@ mod tests {
         assert_eq!(decrypted.personas[0].did_key.as_deref(), Some("did:key:z6MkReindexed4"));
         assert_eq!(decrypted.personas[0].nostr_pubkey_hex.as_deref(), Some("ab12cd"));
         assert_eq!(decrypted.removed_profile_ids, vec!["ghost-uuid".to_string()]);
+        // Legacy payload without home_device_did decodes as None.
+        assert_eq!(decrypted.home_device_did, None);
 
         // Tampering with the AAD-bound exported_at must fail closed.
         let mut tampered: Value = serde_json::from_str(&envelope).unwrap();

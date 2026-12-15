@@ -53,7 +53,7 @@ interface HomeSyncFlushService {
         deviceDerivationIndex: Long = 1,
         targetHomeDid: String = "did:key:z6MkDesktopEnclave",
         relayEndpoints: List<String>,
-        timeoutSeconds: Double = 4.0
+        timeoutSeconds: Double = 12.0
     ): HomeSyncFlushResult
 
     suspend fun generateOfflineSyncQrPayload(
@@ -72,7 +72,7 @@ interface HomeSyncFlushService {
         seed: SecureSeedBuffer,
         deviceDid: String,
         relayEndpoints: List<String>,
-        timeoutSeconds: Double = 4.0
+        timeoutSeconds: Double = 12.0
     ): ManifestPullOutcome = ManifestPullOutcome.NoManifest
 }
 
@@ -105,6 +105,20 @@ class DefaultHomeSyncFlushService(
             )
         }
 
+        // Never mis-address the sync delta `p` tag to this device itself:
+        // without a paired home DID the push is skipped cleanly (items stay
+        // queued) and a later pull may restore the pairing (see
+        // `EnclaveStore.flushHomeSyncOutboxInternal`).
+        val cleanTarget = targetHomeDid.trim()
+        if (cleanTarget.isEmpty()) {
+            return HomeSyncFlushResult(
+                flushedCount = 0,
+                remainingCount = pendingItems.size,
+                isOnlineSuccess = false,
+                message = "Push skipped: no paired iyou_home device"
+            )
+        }
+
         var sentCount = 0
         var failedCount = 0
         val failedContents = mutableListOf<SignedSyncContent>()
@@ -114,7 +128,7 @@ class DefaultHomeSyncFlushService(
                 // 1. Build iyou_home's exact PendingSyncItem content and sign the
                 //    canonical wrapped payload with the device key (index 1).
                 val signedContent = signedPendingSyncItemContent(item, seed, deviceDerivationIndex)
-                val targetDid = targetHomeDid.trim().ifEmpty { signedContent.deviceDid }
+                val targetDid = cleanTarget
 
                 // 2. Build Nostr kind: 24133 event tagged
                 //    ["t", "iyou-sync-delta"], ["d", device_did], ["p", target_home_did]
@@ -533,6 +547,16 @@ class DeterministicMockHomeSyncFlushService(
                 remainingCount = 0,
                 isOnlineSuccess = true,
                 message = "Outbox empty, already synchronized."
+            )
+        }
+
+        // Mock parity with the live service: never address a delta to self.
+        if (targetHomeDid.isBlank()) {
+            return HomeSyncFlushResult(
+                flushedCount = 0,
+                remainingCount = pendingItems.size,
+                isOnlineSuccess = false,
+                message = "Push skipped: no paired iyou_home device"
             )
         }
 

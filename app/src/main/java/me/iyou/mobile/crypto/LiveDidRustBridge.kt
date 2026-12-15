@@ -393,7 +393,8 @@ class LiveDidRustBridge : DidRustBridge {
                         nostrPubkeyHex = it.nostrPubkeyHex
                     )
                 },
-                removedProfileIds = ffiPayload.removedProfileIds
+                removedProfileIds = ffiPayload.removedProfileIds,
+                homeDeviceDid = ffiPayload.homeDeviceDid
             )
         } catch (e: DidFfiException.DecryptionFailed) {
             throw EnclaveError.PairingDecryptionFailed("Manifest sync decryption failed")

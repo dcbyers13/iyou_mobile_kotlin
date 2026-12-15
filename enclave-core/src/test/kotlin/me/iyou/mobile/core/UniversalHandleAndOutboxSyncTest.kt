@@ -3,6 +3,7 @@ package me.iyou.mobile.core
 import kotlinx.coroutines.runBlocking
 import me.iyou.mobile.core.crypto.DeterministicMockDidRustBridge
 import me.iyou.mobile.core.crypto.InMemorySeedStore
+import me.iyou.mobile.core.crypto.PairedVaultManifest
 import me.iyou.mobile.core.crypto.SecureSeedBuffer
 import me.iyou.mobile.core.domain.models.PeerContact
 import me.iyou.mobile.core.domain.models.PeerTrustLevel
@@ -172,6 +173,18 @@ class UniversalHandleAndOutboxSyncTest {
 
         store.dispatch(EnclaveIntent.CreateNewEnclave)
         assertEquals(0, store.getState().pendingSyncCount)
+
+        // Pair against the existing root seed (same-root manifest) so the
+        // Sync Now push leg is attempted instead of cleanly skipped.
+        store.dispatch(
+            EnclaveIntent.ImportManifest(
+                manifest = PairedVaultManifest(
+                    rootSeed = store.sessionManager.getUnlockedSeed().copyBytes(),
+                    personas = emptyList()
+                ),
+                pairedHomeDeviceDid = "did:key:z6MkDesktopHome"
+            )
+        )
 
         // Create contextual persona: auto-enqueues sync item
         store.dispatch(EnclaveIntent.CreateContextualPersona(label = "Substack"))

@@ -26,6 +26,7 @@ import androidx.compose.ui.window.DialogProperties
 import me.iyou.mobile.core.domain.state.EnclaveIntent
 import me.iyou.mobile.core.domain.state.EnclaveViewState
 import me.iyou.mobile.ui.theme.*
+import java.util.Locale
 
 @Composable
 fun DesktopPairingDialog(
@@ -156,7 +157,10 @@ fun DesktopPairingDialog(
                 Spacer(modifier = Modifier.height(6.dp))
                 OutlinedTextField(
                     value = pin,
-                    onValueChange = { if (it.length <= 6) pin = it.uppercase() },
+                    onValueChange = {
+                        val clean = it.trim().replace("-", "").uppercase(Locale.US)
+                        if (clean.length <= 6) pin = clean
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("e.g. A6JD3R") },
                     singleLine = true,
@@ -281,8 +285,10 @@ fun DesktopPairingDialog(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Actions
-                val isConfirmEnabled = pin.length == 6 && (!hasExistingLocalVault || hasConfirmedConsolidation)
+                // Actions (relay timeout/offline falls back to this pre-staged
+                // Step 2 QR verification-code entry; no hard-coded timeout copy.)
+                val normalizedPin = pin.trim().replace("-", "").uppercase(Locale.US)
+                val isConfirmEnabled = normalizedPin.length == 6 && (!hasExistingLocalVault || hasConfirmedConsolidation)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -298,7 +304,7 @@ fun DesktopPairingDialog(
                     }
 
                     Button(
-                        onClick = { if (isConfirmEnabled) onPair(pin) },
+                        onClick = { if (isConfirmEnabled) onPair(normalizedPin) },
                         enabled = isConfirmEnabled,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = colors.accent),

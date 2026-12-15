@@ -59,7 +59,8 @@ data class ManifestSyncPayload(
     val ver: Long,
     val exportedAt: Long,
     val personas: List<PairingManifestPersona> = emptyList(),
-    val removedProfileIds: List<String> = emptyList()
+    val removedProfileIds: List<String> = emptyList(),
+    val homeDeviceDid: String? = null
 )
 
 /**

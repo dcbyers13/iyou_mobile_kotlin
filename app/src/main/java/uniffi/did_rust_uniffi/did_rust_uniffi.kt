@@ -1375,7 +1375,8 @@ data class ManifestSyncPayloadFfi (
     var `ver`: kotlin.UInt, 
     var `exportedAt`: kotlin.Long, 
     var `personas`: List<PairingManifestPersonaFfi>, 
-    var `removedProfileIds`: List<kotlin.String>
+    var `removedProfileIds`: List<kotlin.String>, 
+    var `homeDeviceDid`: kotlin.String?
 ) {
     
     companion object
@@ -1391,6 +1392,7 @@ public object FfiConverterTypeManifestSyncPayloadFfi: FfiConverterRustBuffer<Man
             FfiConverterLong.read(buf),
             FfiConverterSequenceTypePairingManifestPersonaFfi.read(buf),
             FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -1398,7 +1400,8 @@ public object FfiConverterTypeManifestSyncPayloadFfi: FfiConverterRustBuffer<Man
             FfiConverterUInt.allocationSize(value.`ver`) +
             FfiConverterLong.allocationSize(value.`exportedAt`) +
             FfiConverterSequenceTypePairingManifestPersonaFfi.allocationSize(value.`personas`) +
-            FfiConverterSequenceString.allocationSize(value.`removedProfileIds`)
+            FfiConverterSequenceString.allocationSize(value.`removedProfileIds`) +
+            FfiConverterOptionalString.allocationSize(value.`homeDeviceDid`)
     )
 
     override fun write(value: ManifestSyncPayloadFfi, buf: ByteBuffer) {
@@ -1406,6 +1409,7 @@ public object FfiConverterTypeManifestSyncPayloadFfi: FfiConverterRustBuffer<Man
             FfiConverterLong.write(value.`exportedAt`, buf)
             FfiConverterSequenceTypePairingManifestPersonaFfi.write(value.`personas`, buf)
             FfiConverterSequenceString.write(value.`removedProfileIds`, buf)
+            FfiConverterOptionalString.write(value.`homeDeviceDid`, buf)
     }
 }
 

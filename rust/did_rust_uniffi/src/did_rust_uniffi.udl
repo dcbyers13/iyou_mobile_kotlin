@@ -148,6 +148,7 @@ dictionary ManifestSyncPayloadFfi {
     i64 exported_at;
     sequence<PairingManifestPersonaFfi> personas;
     sequence<string> removed_profile_ids;
+    string? home_device_did;
 };
 
 dictionary PairedVaultManifestFfi {
