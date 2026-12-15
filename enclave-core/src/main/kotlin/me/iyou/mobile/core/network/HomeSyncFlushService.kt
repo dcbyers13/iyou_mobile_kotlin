@@ -37,8 +37,63 @@ data class HomeSyncFlushResult(
     val remainingCount: Int,
     val isOnlineSuccess: Boolean,
     val offlinePayloadUri: String? = null,
-    val message: String
+    val message: String,
+    /**
+     * Items the relay accepted (`["OK", id, true]`) but `iyou_home` has not
+     * yet confirmed via `iyou-sync-delta-ack`. Retained in the outbox (never
+     * counted as flushed) so they stay retryable and QR-exportable.
+     */
+    val awaitingAckCount: Int = 0,
+    /**
+     * Items `iyou_home` explicitly rejected via an `iyou-sync-delta-ack` with
+     * `success == false`. Retained in the outbox.
+     */
+    val rejectedCount: Int = 0,
+    /** Error surfaced by the most recent desktop rejection, if any. */
+    val rejectionError: String? = null
 )
+
+/**
+ * Terminal outcome of publishing one sync-delta event to one relay and
+ * awaiting `iyou_home`'s two-phase confirmation.
+ */
+sealed class SyncDeltaDeliveryOutcome {
+    /** `iyou_home` acked with `{success: true}` (verified ack author + `["e", eventId]` tag). */
+    object Confirmed : SyncDeltaDeliveryOutcome()
+
+    /** Relay sent `OK true`, but no desktop ack arrived before the timeout. Item must be retained. */
+    object AwaitingDesktopAck : SyncDeltaDeliveryOutcome()
+
+    /** Desktop acked with `{success: false, error}`. The item must be retained. */
+    data class Rejected(val error: String) : SyncDeltaDeliveryOutcome()
+
+    /** Relay answered `["OK", eventId, false, ...]`; another relay may accept it. */
+    data class RelayRejected(val message: String) : SyncDeltaDeliveryOutcome()
+
+    /** Relay unreachable / send, receive, or timeout failure before any `OK true`. */
+    object Unreachable : SyncDeltaDeliveryOutcome()
+}
+
+/** Verdict parsed from a single `iyou-sync-delta-ack` EVENT frame. */
+sealed class SyncDeltaAckVerdict {
+    object Confirmed : SyncDeltaAckVerdict()
+    data class Rejected(val error: String) : SyncDeltaAckVerdict()
+}
+
+/**
+ * Transport seam for publishing one signed sync-delta event to one relay and
+ * awaiting the desktop ack. Production uses the WebSocket implementation in
+ * `DefaultHomeSyncFlushService.sendEventToRelay`; tests inject scripted outcomes.
+ */
+fun interface SyncDeltaRelaySender {
+    suspend fun send(
+        eventJson: String,
+        relayUrl: String,
+        timeoutSeconds: Double,
+        itemId: String,
+        expectedAckAuthorHex: String
+    ): SyncDeltaDeliveryOutcome
+}
 
 /** Outcome of a relay manifest pull (`kind: 30078` `iyou-home-manifest-sync`). */
 sealed class ManifestPullOutcome {
@@ -58,7 +113,8 @@ interface HomeSyncFlushService {
 
     suspend fun generateOfflineSyncQrPayload(
         seed: SecureSeedBuffer,
-        deviceDerivationIndex: Long = 1
+        deviceDerivationIndex: Long = 1,
+        targetHomeDid: String = ""
     ): String?
 
     suspend fun broadcastEventAcrossRelays(
@@ -79,8 +135,21 @@ interface HomeSyncFlushService {
 class DefaultHomeSyncFlushService(
     private val outboxStore: HomeSyncOutboxStore,
     private val cryptoBridge: DidRustBridge,
-    private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
+    private val syncDeltaSender: SyncDeltaRelaySender? = null
 ) : HomeSyncFlushService {
+
+    private val effectiveSyncDeltaSender: SyncDeltaRelaySender by lazy {
+        syncDeltaSender ?: SyncDeltaRelaySender { eventJson, relayUrl, timeoutSeconds, itemId, expectedAckAuthorHex ->
+            sendEventToRelay(
+                eventJson = eventJson,
+                relayUrl = relayUrl,
+                timeoutSeconds = timeoutSeconds,
+                itemId = itemId,
+                expectedAckAuthorHex = expectedAckAuthorHex
+            )
+        }
+    }
 
     private data class SignedSyncContent(
         val deviceDid: String,
@@ -119,9 +188,33 @@ class DefaultHomeSyncFlushService(
             )
         }
 
+        // The desktop ack is authored by the shared Level 1 nostr keypair
+        // (paired iyou_home holds the same root seed; `derivePersona` index 1
+        // exposes its BIP-340 pubkey — the same derivation the manifest pull
+        // uses for its author filter). Ack frames from any other author are
+        // ignored, as are acks not tagged `["e", <delta event id>]`.
+        val expectedAckAuthorHex = try {
+            cryptoBridge.derivePersona(seed, 1).nostrPubkeyHex
+                ?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
+        if (expectedAckAuthorHex == null) {
+            return HomeSyncFlushResult(
+                flushedCount = 0,
+                remainingCount = pendingItems.size,
+                isOnlineSuccess = false,
+                message = "Failed to sync ${pendingItems.size} mutation(s) (ack author derivation failed)"
+            )
+        }
+
         var sentCount = 0
-        var failedCount = 0
-        val failedContents = mutableListOf<SignedSyncContent>()
+        var awaitingAckCount = 0
+        var rejectedCount = 0
+        var relayRejectedCount = 0
+        var unreachableCount = 0
+        var lastRejectionError: String? = null
+        val retainedContents = mutableListOf<SignedSyncContent>()
 
         for (item in pendingItems) {
             try {
@@ -139,49 +232,99 @@ class DefaultHomeSyncFlushService(
                     signedDeltaJson = signedContent.contentJson
                 )
 
-                // 3. Attempt delivery across relays; deletion requires a strict
-                //    ["OK", event_id, true, ...] relay acknowledgement.
-                val delivered = deliverEventAcrossRelays(eventJson, relayEndpoints, timeoutSeconds)
-                if (delivered) {
-                    outboxStore.markItemDelivered(item.id)
-                    sentCount += 1
-                } else {
-                    failedCount += 1
-                    failedContents.add(signedContent)
+                // 3. Two-phase delivery: subscribe for the desktop
+                //    `iyou-sync-delta-ack` BEFORE publishing, then publish.
+                //    The outbox item is deleted ONLY on a verified desktop
+                //    ack (`success == true`). Relay `OK true` alone leaves
+                //    the item queued as awaiting desktop ack.
+                val outcome = deliverSyncDeltaAcrossRelays(
+                    eventJson = eventJson,
+                    itemId = item.id,
+                    expectedAckAuthorHex = expectedAckAuthorHex,
+                    relayEndpoints = relayEndpoints,
+                    timeoutSeconds = timeoutSeconds
+                )
+                when (outcome) {
+                    is SyncDeltaDeliveryOutcome.Confirmed -> {
+                        outboxStore.markItemDelivered(item.id)
+                        sentCount += 1
+                    }
+                    is SyncDeltaDeliveryOutcome.AwaitingDesktopAck -> {
+                        // Retained in the outbox: retryable on the next Sync Now
+                        // and still exportable via Show Offline Sync QR.
+                        awaitingAckCount += 1
+                        retainedContents.add(signedContent)
+                    }
+                    is SyncDeltaDeliveryOutcome.Rejected -> {
+                        // Retained in the outbox; surface the desktop error.
+                        rejectedCount += 1
+                        lastRejectionError = outcome.error
+                        retainedContents.add(signedContent)
+                    }
+                    is SyncDeltaDeliveryOutcome.RelayRejected -> {
+                        relayRejectedCount += 1
+                        retainedContents.add(signedContent)
+                    }
+                    is SyncDeltaDeliveryOutcome.Unreachable -> {
+                        unreachableCount += 1
+                        retainedContents.add(signedContent)
+                    }
                 }
             } catch (_: Exception) {
-                failedCount += 1
+                unreachableCount += 1
             }
         }
 
-        val message = if (failedCount == 0) {
-            "Synchronized $sentCount delta(s) via Nostr relay."
+        val failedCount = rejectedCount + relayRejectedCount + unreachableCount
+        val messageParts = mutableListOf<String>()
+        if (sentCount > 0) {
+            messageParts.add("Synchronized $sentCount delta(s) via Nostr relay.")
+        }
+        if (awaitingAckCount > 0) {
+            messageParts.add("Sent to relay — awaiting iyou_home confirmation (keep desktop unlocked or use Offline Sync QR)")
+        }
+        if (rejectedCount > 0) {
+            messageParts.add(
+                "iyou_home rejected $rejectedCount mutation(s): ${lastRejectionError ?: "iyou_home rejected sync delta"}"
+            )
+        }
+        if (relayRejectedCount > 0 || unreachableCount > 0) {
+            messageParts.add(
+                "Failed to sync ${relayRejectedCount + unreachableCount} mutation(s) (relays unreachable or rejected)"
+            )
+        }
+        val message = if (messageParts.isEmpty()) {
+            "Outbox empty, already synchronized."
         } else {
-            "Failed to sync $failedCount mutation(s) (relays unreachable or rejected)"
+            messageParts.joinToString("; ")
         }
         return HomeSyncFlushResult(
             flushedCount = sentCount,
             remainingCount = failedCount,
-            isOnlineSuccess = failedCount == 0,
-            offlinePayloadUri = if (failedCount > 0 && failedContents.isNotEmpty()) {
-                buildOfflineSyncUri(failedContents.map { it.contentObject })
+            isOnlineSuccess = failedCount == 0 && awaitingAckCount == 0,
+            offlinePayloadUri = if (retainedContents.isNotEmpty()) {
+                buildOfflineSyncUri(retainedContents.map { it.contentObject }, cleanTarget)
             } else {
                 null
             },
-            message = message
+            message = message,
+            awaitingAckCount = awaitingAckCount,
+            rejectedCount = rejectedCount,
+            rejectionError = lastRejectionError
         )
     }
 
     override suspend fun generateOfflineSyncQrPayload(
         seed: SecureSeedBuffer,
-        deviceDerivationIndex: Long
+        deviceDerivationIndex: Long,
+        targetHomeDid: String
     ): String? {
         val pendingItems = outboxStore.listPendingItems()
         if (pendingItems.isEmpty()) return null
         val signedContents = pendingItems.map { item ->
             signedPendingSyncItemContent(item, seed, deviceDerivationIndex).contentObject
         }
-        return buildOfflineSyncUri(signedContents)
+        return buildOfflineSyncUri(signedContents, targetHomeDid.trim())
     }
 
     override suspend fun broadcastEventAcrossRelays(
@@ -363,32 +506,105 @@ class DefaultHomeSyncFlushService(
         )
     }
 
-    private fun buildOfflineSyncUri(contentObjects: List<JsonObject>): String {
-        if (contentObjects.isEmpty()) return "iyouhome://sync?delta="
+    private fun buildOfflineSyncUri(contentObjects: List<JsonObject>, targetHomeDid: String = ""): String {
+        // Preserve the addressed desktop DID alongside the delta bundle so
+        // iyou_home can route/validate the QR import against its own device
+        // DID even though the signed items themselves carry no `p` tag.
+        val cleanTarget = targetHomeDid.trim()
+        val targetSuffix = if (cleanTarget.isEmpty()) {
+            ""
+        } else {
+            "&target=${percentEncodedQueryValue(cleanTarget)}"
+        }
+        if (contentObjects.isEmpty()) return "iyouhome://sync?delta=$targetSuffix"
         val bundleJson = encodeSortedJson(JsonArray(contentObjects))
         val base64url = Base64.getUrlEncoder().withoutPadding()
             .encodeToString(bundleJson.toByteArray(StandardCharsets.UTF_8))
-        return "iyouhome://sync?delta=$base64url"
+        return "iyouhome://sync?delta=$base64url$targetSuffix"
     }
 
+    /** Generic (non-delta) broadcast: relay `OK true` is sufficient. */
     private suspend fun deliverEventAcrossRelays(
         eventJson: String,
         relayEndpoints: List<String>,
         timeoutSeconds: Double
     ): Boolean {
         for (endpoint in relayEndpoints) {
-            if (sendEventToRelay(eventJson, endpoint, timeoutSeconds)) return true
+            val outcome = sendEventToRelay(
+                eventJson = eventJson,
+                relayUrl = endpoint,
+                timeoutSeconds = timeoutSeconds,
+                itemId = null,
+                expectedAckAuthorHex = null
+            )
+            if (outcome is SyncDeltaDeliveryOutcome.Confirmed) return true
         }
         return false
     }
 
+    /**
+     * Two-phase sync-delta delivery across relays. A desktop verdict
+     * (confirmed / rejected) is authoritative and stops the fan-out;
+     * awaiting-ack is remembered while remaining relays get a chance to
+     * deliver an ack, and outranks transport-level failures.
+     */
+    private suspend fun deliverSyncDeltaAcrossRelays(
+        eventJson: String,
+        itemId: String,
+        expectedAckAuthorHex: String,
+        relayEndpoints: List<String>,
+        timeoutSeconds: Double
+    ): SyncDeltaDeliveryOutcome {
+        var sawAwaitingAck = false
+        var lastRelayRejection: String? = null
+        for (endpoint in relayEndpoints) {
+            val outcome = effectiveSyncDeltaSender.send(
+                eventJson,
+                endpoint,
+                timeoutSeconds,
+                itemId,
+                expectedAckAuthorHex
+            )
+            when (outcome) {
+                is SyncDeltaDeliveryOutcome.Confirmed,
+                is SyncDeltaDeliveryOutcome.Rejected -> return outcome
+                is SyncDeltaDeliveryOutcome.AwaitingDesktopAck -> sawAwaitingAck = true
+                is SyncDeltaDeliveryOutcome.RelayRejected -> lastRelayRejection = outcome.message
+                is SyncDeltaDeliveryOutcome.Unreachable -> continue
+            }
+        }
+        if (sawAwaitingAck) return SyncDeltaDeliveryOutcome.AwaitingDesktopAck
+        lastRelayRejection?.let { return SyncDeltaDeliveryOutcome.RelayRejected(it) }
+        return SyncDeltaDeliveryOutcome.Unreachable
+    }
+
+    /**
+     * Publishes one event to one relay.
+     *
+     * - Generic mode (`itemId`/`expectedAckAuthorHex` null): returns
+     *   `Confirmed` on a strict `["OK", eventId, true]` verdict.
+     * - Sync-delta mode (both non-null): sends the ack `REQ` *before* the
+     *   `["EVENT", …]` publish so a fast desktop ack can never race past the
+     *   subscription, then tracks relay acceptance on `OK true` (an `OK false`
+     *   fails immediately), and resolves on the first verified desktop ack.
+     *   Timeout with relay acceptance yields `AwaitingDesktopAck`.
+     */
     private suspend fun sendEventToRelay(
         eventJson: String,
         relayUrl: String,
-        timeoutSeconds: Double
-    ): Boolean = withContext(Dispatchers.IO) {
+        timeoutSeconds: Double,
+        itemId: String? = null,
+        expectedAckAuthorHex: String? = null
+    ): SyncDeltaDeliveryOutcome = withContext(Dispatchers.IO) {
         val eventId = eventIdFromEventJson(eventJson)
-        val verdict = CompletableFuture<Boolean>()
+        val awaitsDesktopAck = itemId != null && expectedAckAuthorHex != null
+        // Without an event id the ack subscription cannot name the delta.
+        if (eventId.isNullOrEmpty()) {
+            return@withContext SyncDeltaDeliveryOutcome.Unreachable
+        }
+        val subscriptionId = itemId?.let { syncDeltaAckSubscriptionId(it) }
+        val relayAccepted = java.util.concurrent.atomic.AtomicBoolean(false)
+        val outcome = CompletableFuture<SyncDeltaDeliveryOutcome>()
         val frameBuffer = StringBuilder()
         val listener = object : WebSocket.Listener {
             override fun onOpen(webSocket: WebSocket) {
@@ -400,8 +616,28 @@ class DefaultHomeSyncFlushService(
                 if (last) {
                     val text = frameBuffer.toString()
                     frameBuffer.clear()
-                    if (eventId != null) {
-                        relayOkVerdict(text, eventId)?.let { verdict.complete(it) }
+                    val okVerdict = relayOkVerdict(text, eventId)
+                    if (okVerdict != null) {
+                        if (!okVerdict) {
+                            outcome.complete(
+                                SyncDeltaDeliveryOutcome.RelayRejected(
+                                    relayOkMessage(text, eventId) ?: "relay rejected sync delta"
+                                )
+                            )
+                        } else if (!awaitsDesktopAck) {
+                            outcome.complete(SyncDeltaDeliveryOutcome.Confirmed)
+                        } else {
+                            relayAccepted.set(true)
+                        }
+                    } else if (awaitsDesktopAck) {
+                        // Both are non-null by the awaitsDesktopAck definition above.
+                        when (val ackVerdict = syncDeltaAckVerdict(text, subscriptionId!!, eventId, expectedAckAuthorHex!!)) {
+                            is SyncDeltaAckVerdict.Confirmed ->
+                                outcome.complete(SyncDeltaDeliveryOutcome.Confirmed)
+                            is SyncDeltaAckVerdict.Rejected ->
+                                outcome.complete(SyncDeltaDeliveryOutcome.Rejected(ackVerdict.error))
+                            null -> Unit // Unverified frame: keep waiting for the ack or deadline.
+                        }
                     }
                 }
                 webSocket.request(1)
@@ -409,11 +645,17 @@ class DefaultHomeSyncFlushService(
             }
 
             override fun onError(webSocket: WebSocket, error: Throwable) {
-                verdict.complete(false)
+                outcome.complete(
+                    if (relayAccepted.get()) SyncDeltaDeliveryOutcome.AwaitingDesktopAck
+                    else SyncDeltaDeliveryOutcome.Unreachable
+                )
             }
 
             override fun onClose(webSocket: WebSocket, statusCode: Int, reason: String): java.util.concurrent.CompletionStage<*> {
-                verdict.complete(false)
+                outcome.complete(
+                    if (relayAccepted.get()) SyncDeltaDeliveryOutcome.AwaitingDesktopAck
+                    else SyncDeltaDeliveryOutcome.Unreachable
+                )
                 return CompletableFuture.completedFuture(null)
             }
         }
@@ -424,22 +666,36 @@ class DefaultHomeSyncFlushService(
                 .build()
             client.newWebSocketBuilder().buildAsync(URI.create(relayUrl), listener).join()
         } catch (_: Exception) {
-            return@withContext false
-        }
-
-        val accepted = try {
-            webSocket.sendText("[\"EVENT\",$eventJson]", true)
-            val timeoutMs = (timeoutSeconds * 1000).toLong().coerceAtLeast(100)
-            verdict.get(timeoutMs, TimeUnit.MILLISECONDS)
-        } catch (_: Exception) {
-            false
+            return@withContext SyncDeltaDeliveryOutcome.Unreachable
         }
 
         try {
-            webSocket.sendClose(WebSocket.NORMAL_CLOSURE, "").get(1, TimeUnit.SECONDS)
+            // Phase 0: subscribe for the desktop ack BEFORE publishing.
+            if (awaitsDesktopAck) {
+                val reqMessage = syncDeltaAckRequestMessage(itemId!!, eventId)
+                webSocket.sendText(reqMessage, true).join()
+            }
+            webSocket.sendText("[\"EVENT\",$eventJson]", true).join()
+
+            val timeoutMs = (timeoutSeconds * 1000).toLong().coerceAtLeast(100)
+            try {
+                outcome.get(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (_: TimeoutException) {
+                if (relayAccepted.get()) SyncDeltaDeliveryOutcome.AwaitingDesktopAck
+                else SyncDeltaDeliveryOutcome.Unreachable
+            } catch (_: Exception) {
+                if (relayAccepted.get()) SyncDeltaDeliveryOutcome.AwaitingDesktopAck
+                else SyncDeltaDeliveryOutcome.Unreachable
+            }
         } catch (_: Exception) {
+            if (relayAccepted.get()) SyncDeltaDeliveryOutcome.AwaitingDesktopAck
+            else SyncDeltaDeliveryOutcome.Unreachable
+        } finally {
+            try {
+                webSocket.sendClose(WebSocket.NORMAL_CLOSURE, "").get(1, TimeUnit.SECONDS)
+            } catch (_: Exception) {
+            }
         }
-        accepted
     }
 
     companion object {
@@ -460,6 +716,115 @@ class DefaultHomeSyncFlushService(
             val accepted = frame[2] as? JsonPrimitive ?: return null
             if (accepted.isString) return null // `"true"` (string) is not a boolean verdict
             return accepted.booleanOrNull
+        }
+
+        /** Subscription id for a delta's ack REQ (embeds the outbox item id). */
+        fun syncDeltaAckSubscriptionId(itemId: String): String = "ack_$itemId"
+
+        /**
+         * Builds the pre-publish ack subscription message:
+         * `["REQ", "ack_<item_id>", {"kinds": [24133], "#t": ["iyou-sync-delta-ack"], "#e": [<event_id>], "limit": 1}]`
+         */
+        fun syncDeltaAckRequestMessage(itemId: String, eventId: String): String {
+            val filter = buildJsonObject {
+                put("kinds", JsonArray(listOf(JsonPrimitive(24133))))
+                put("#t", JsonArray(listOf(JsonPrimitive("iyou-sync-delta-ack"))))
+                put("#e", JsonArray(listOf(JsonPrimitive(eventId))))
+                put("limit", JsonPrimitive(1))
+            }
+            return buildJsonArray {
+                add(JsonPrimitive("REQ"))
+                add(JsonPrimitive(syncDeltaAckSubscriptionId(itemId)))
+                add(filter)
+            }.toString()
+        }
+
+        /**
+         * Extracts the relay's human-readable message from an
+         * `["OK", eventId, false, "<message>"]` frame, if present.
+         */
+        fun relayOkMessage(frameText: String, eventId: String): String? {
+            val frame = try {
+                Json.parseToJsonElement(frameText.trim()) as? JsonArray
+            } catch (_: Exception) {
+                return null
+            } ?: return null
+            if (frame.size < 4) return null
+            if ((frame[0] as? JsonPrimitive)?.contentOrNull != "OK") return null
+            if ((frame[1] as? JsonPrimitive)?.contentOrNull != eventId) return null
+            val message = (frame[3] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            return message?.takeIf { it.isNotEmpty() }
+        }
+
+        /**
+         * Verifies one `["EVENT", sub_id, ackEvent]` frame as an
+         * `iyou-sync-delta-ack` for `eventId`. Returns `null` for any frame that
+         * is not a fully verified ack (wrong subscription, kind, author pubkey,
+         * `["e", eventId]` tag, `["t", "iyou-sync-delta-ack"]` tag, or content
+         * without a boolean `success`) — callers keep waiting.
+         */
+        fun syncDeltaAckVerdict(
+            frameText: String,
+            subscriptionId: String,
+            eventId: String,
+            expectedAuthorHex: String
+        ): SyncDeltaAckVerdict? {
+            val frame = try {
+                Json.parseToJsonElement(frameText.trim()) as? JsonArray
+            } catch (_: Exception) {
+                return null
+            } ?: return null
+            if (frame.size < 3) return null
+            if ((frame[0] as? JsonPrimitive)?.contentOrNull != "EVENT") return null
+            if ((frame[1] as? JsonPrimitive)?.contentOrNull != subscriptionId) return null
+            val event = frame[2] as? JsonObject ?: return null
+            val kindPrim = event["kind"] as? JsonPrimitive ?: return null
+            if (kindPrim.isString || kindPrim.longOrNull != 24133L) return null
+            val pubkey = (event["pubkey"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: return null
+            if (pubkey.trim().lowercase() != expectedAuthorHex.trim().lowercase()) return null
+            val tags = event["tags"] as? JsonArray ?: return null
+            fun hasTag(name: String, value: String): Boolean = tags.any { row ->
+                val cells = (row as? JsonArray) ?: return@any false
+                cells.size >= 2 &&
+                    (cells[0] as? JsonPrimitive)?.contentOrNull == name &&
+                    (cells[1] as? JsonPrimitive)?.contentOrNull == value
+            }
+            if (!hasTag("e", eventId)) return null
+            if (!hasTag("t", "iyou-sync-delta-ack")) return null
+            val content = (event["content"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: return null
+            val contentObject = try {
+                Json.parseToJsonElement(content) as? JsonObject
+            } catch (_: Exception) {
+                return null
+            } ?: return null
+            val successPrim = contentObject["success"] as? JsonPrimitive ?: return null
+            if (successPrim.isString) return null
+            val success = successPrim.booleanOrNull ?: return null
+            if (success) return SyncDeltaAckVerdict.Confirmed
+            val error = (contentObject["error"] as? JsonPrimitive)
+                ?.takeIf { it.isString }?.contentOrNull?.trim().orEmpty()
+            return SyncDeltaAckVerdict.Rejected(
+                if (error.isEmpty()) "iyou_home rejected sync delta" else error
+            )
+        }
+
+        /**
+         * RFC 3986 unreserved-only percent-encoding for query values (a DID's
+         * `:` separators become `%3A`; `&`/`=` can never corrupt the parameter split).
+         */
+        fun percentEncodedQueryValue(value: String): String {
+            val allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~".toSet()
+            val out = StringBuilder()
+            for (byte in value.toByteArray(StandardCharsets.UTF_8)) {
+                val unsigned = byte.toInt() and 0xFF
+                val ch = unsigned.toChar()
+                if (unsigned < 128 && allowed.contains(ch)) {
+                    out.append(ch)
+                } else {
+                    out.append('%').append("%02X".format(unsigned))
+                }
+            }
+            return out.toString()
         }
 
         /** Parses a `["EVENT", sub_id, event]` frame into (created_at, content) for kind 30078. */
@@ -576,7 +941,7 @@ class DeterministicMockHomeSyncFlushService(
             )
         } else {
             val encoded = URLEncoder.encode(signedDeltas.first().payloadJson, StandardCharsets.UTF_8.name())
-            val offlineUri = "iyouhome://sync?delta=$encoded&v=1"
+            val offlineUri = "iyouhome://sync?delta=$encoded&v=1" + targetSuffix(targetHomeDid)
             HomeSyncFlushResult(
                 flushedCount = 0,
                 remainingCount = pendingItems.size,
@@ -589,7 +954,8 @@ class DeterministicMockHomeSyncFlushService(
 
     override suspend fun generateOfflineSyncQrPayload(
         seed: SecureSeedBuffer,
-        deviceDerivationIndex: Long
+        deviceDerivationIndex: Long,
+        targetHomeDid: String
     ): String? {
         val pendingItems = outboxStore.listPendingItems()
         if (pendingItems.isEmpty()) return null
@@ -598,7 +964,16 @@ class DeterministicMockHomeSyncFlushService(
             pendingItems.first().payloadJson, pendingItems.first().createdAtEpoch
         )
         val encoded = URLEncoder.encode(signed.payloadJson, StandardCharsets.UTF_8.name())
-        return "iyouhome://sync?delta=$encoded&v=1"
+        return "iyouhome://sync?delta=$encoded&v=1" + targetSuffix(targetHomeDid)
+    }
+
+    private fun targetSuffix(targetHomeDid: String): String {
+        val cleanTarget = targetHomeDid.trim()
+        return if (cleanTarget.isEmpty()) {
+            ""
+        } else {
+            "&target=${DefaultHomeSyncFlushService.percentEncodedQueryValue(cleanTarget)}"
+        }
     }
 
     override suspend fun broadcastEventAcrossRelays(

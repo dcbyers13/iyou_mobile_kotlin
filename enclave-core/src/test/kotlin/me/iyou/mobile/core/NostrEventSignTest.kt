@@ -61,7 +61,8 @@ class NostrEventSignTest {
 
         override suspend fun generateOfflineSyncQrPayload(
             seed: SecureSeedBuffer,
-            deviceDerivationIndex: Long
+            deviceDerivationIndex: Long,
+            targetHomeDid: String
         ): String? = "iyouhome://sync?delta="
 
         override suspend fun broadcastEventAcrossRelays(

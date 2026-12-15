@@ -2,12 +2,16 @@ package me.iyou.mobile.core
 
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
 import me.iyou.mobile.core.crypto.DeterministicMockDidRustBridge
 import me.iyou.mobile.core.crypto.InMemorySeedStore
 import me.iyou.mobile.core.crypto.ManifestSyncPayload
@@ -24,6 +28,9 @@ import me.iyou.mobile.core.network.DefaultHomeSyncFlushService
 import me.iyou.mobile.core.network.HomeSyncFlushResult
 import me.iyou.mobile.core.network.HomeSyncFlushService
 import me.iyou.mobile.core.network.ManifestPullOutcome
+import me.iyou.mobile.core.network.SyncDeltaAckVerdict
+import me.iyou.mobile.core.network.SyncDeltaDeliveryOutcome
+import me.iyou.mobile.core.network.SyncDeltaRelaySender
 import me.iyou.mobile.core.router.DeepLinkRouter
 import me.iyou.mobile.core.router.ParsedRoute
 import me.iyou.mobile.core.storage.FileHomeSyncOutboxStore
@@ -68,7 +75,8 @@ class Phase2ManifestSyncTest {
 
         override suspend fun generateOfflineSyncQrPayload(
             seed: SecureSeedBuffer,
-            deviceDerivationIndex: Long
+            deviceDerivationIndex: Long,
+            targetHomeDid: String
         ): String? = "iyouhome://sync?delta="
 
         override suspend fun broadcastEventAcrossRelays(
@@ -436,7 +444,7 @@ class Phase2ManifestSyncTest {
         assertTrue(result.offlinePayloadUri!!.startsWith("iyouhome://sync?delta="))
 
         // Offline QR carries iyou_home's exact PendingSyncItem content shape.
-        val delta = result.offlinePayloadUri!!.substringAfter("delta=")
+        val delta = result.offlinePayloadUri!!.substringAfter("delta=").substringBefore("&target=")
         val bundleJson = String(Base64.getUrlDecoder().decode(delta), Charsets.UTF_8)
         val content = Json.parseToJsonElement(bundleJson).jsonArray[0].jsonObject
         assertEquals(item.id, content["item_id"]?.jsonPrimitive?.contentOrNull)
@@ -486,7 +494,8 @@ class Phase2ManifestSyncTest {
 
         override suspend fun generateOfflineSyncQrPayload(
             seed: SecureSeedBuffer,
-            deviceDerivationIndex: Long
+            deviceDerivationIndex: Long,
+            targetHomeDid: String
         ): String? = "iyouhome://sync?delta="
 
         override suspend fun broadcastEventAcrossRelays(
@@ -863,5 +872,268 @@ class Phase2ManifestSyncTest {
             20.0,
             me.iyou.mobile.core.network.DefaultPairingHandshakeService.DEFAULT_TIMEOUT_SECONDS
         )
+    }
+
+    // MARK: - Two-Phase iyou-sync-delta-ack Confirmation Tests
+
+    @Test
+    fun testSyncDeltaAckRequestMessageShape() {
+        val message = DefaultHomeSyncFlushService.syncDeltaAckRequestMessage(itemId = "item-1", eventId = "evt-1")
+        val frame = Json.parseToJsonElement(message).jsonArray
+        assertEquals(3, frame.size)
+        assertEquals("REQ", frame[0].jsonPrimitive.contentOrNull)
+        assertEquals("ack_item-1", frame[1].jsonPrimitive.contentOrNull)
+        val filter = frame[2].jsonObject
+        assertEquals(24133L, filter["kinds"]!!.jsonArray[0].jsonPrimitive.long)
+        assertEquals("iyou-sync-delta-ack", filter["#t"]!!.jsonArray[0].jsonPrimitive.contentOrNull)
+        assertEquals("evt-1", filter["#e"]!!.jsonArray[0].jsonPrimitive.contentOrNull)
+        assertEquals(1L, filter["limit"]!!.jsonPrimitive.long)
+    }
+
+    @Test
+    fun testSyncDeltaAckVerdictVerification() {
+        val author = "a".repeat(64)
+        val eventId = "evt-1"
+        val subscription = DefaultHomeSyncFlushService.syncDeltaAckSubscriptionId(itemId = "item-1")
+
+        fun ackFrame(
+            pubkey: String,
+            kind: Long = 24133L,
+            success: Boolean = true,
+            error: String? = null,
+            subscriptionOverride: String? = null,
+            tags: List<List<String>>? = null
+        ): String {
+            val content = buildJsonObject {
+                put("success", success)
+                error?.let { put("error", it) }
+            }.toString()
+            val event = buildJsonObject {
+                put("id", "ack-event-1")
+                put("pubkey", pubkey)
+                put("created_at", 1765400000L)
+                put("kind", kind)
+                put(
+                    "tags",
+                    buildJsonArray {
+                        (tags ?: listOf(listOf("t", "iyou-sync-delta-ack"), listOf("e", eventId))).forEach { row ->
+                            add(buildJsonArray { row.forEach { add(JsonPrimitive(it)) } })
+                        }
+                    }
+                )
+                put("content", content)
+            }
+            return buildJsonArray {
+                add(JsonPrimitive("EVENT"))
+                add(JsonPrimitive(subscriptionOverride ?: subscription))
+                add(event)
+            }.toString()
+        }
+
+        fun verdict(frame: String): SyncDeltaAckVerdict? =
+            DefaultHomeSyncFlushService.syncDeltaAckVerdict(frame, subscription, eventId, author)
+
+        // Valid ack (and case-insensitive author match) confirms.
+        assertEquals(SyncDeltaAckVerdict.Confirmed, verdict(ackFrame(pubkey = author)))
+        assertEquals(SyncDeltaAckVerdict.Confirmed, verdict(ackFrame(pubkey = author.uppercase())))
+        // Explicit desktop rejection surfaces its error verbatim.
+        assertEquals(
+            SyncDeltaAckVerdict.Rejected("ERR_ENCLAVE_LOCKED"),
+            verdict(ackFrame(pubkey = author, success = false, error = "ERR_ENCLAVE_LOCKED"))
+        )
+        assertEquals(
+            SyncDeltaAckVerdict.Rejected("iyou_home rejected sync delta"),
+            verdict(ackFrame(pubkey = author, success = false))
+        )
+        // Wrong author / kind / subscription are ignored (keep waiting).
+        assertNull(verdict(ackFrame(pubkey = "b".repeat(64))))
+        assertNull(verdict(ackFrame(pubkey = author, kind = 30078L)))
+        assertNull(verdict(ackFrame(pubkey = author, subscriptionOverride = "ack_other-item")))
+        // Missing correlation or ack tags are ignored.
+        assertNull(verdict(ackFrame(pubkey = author, tags = listOf(listOf("t", "iyou-sync-delta-ack")))))
+        assertNull(verdict(ackFrame(pubkey = author, tags = listOf(listOf("e", eventId)))))
+        assertNull(verdict("""["OK","$eventId",true,""]"""))
+    }
+
+    /** Builds a real [DefaultHomeSyncFlushService] whose relay transport is scripted per item. */
+    private fun makeAckSeamService(
+        outbox: FileHomeSyncOutboxStore,
+        outcome: SyncDeltaDeliveryOutcome
+    ): Pair<DefaultHomeSyncFlushService, DeterministicMockDidRustBridge> {
+        val bridge = DeterministicMockDidRustBridge()
+        val service = DefaultHomeSyncFlushService(
+            outbox,
+            bridge,
+            syncDeltaSender = SyncDeltaRelaySender { _, _, _, _, _ -> outcome }
+        )
+        return service to bridge
+    }
+
+    private suspend fun enqueueOnePersonaItem(outbox: FileHomeSyncOutboxStore) {
+        outbox.enqueueItem(
+            PendingSyncItem.personaUpdate(
+                derivationIndex = 2,
+                level = 2,
+                did = "did:key:z6MkBurner2",
+                label = "Work",
+                handle = "work",
+                profileId = "burner-uuid-2"
+            )
+        )
+    }
+
+    @Test
+    fun testFlushRetainsItemWhenAwaitingDesktopAck() = runBlocking {
+        val outbox = FileHomeSyncOutboxStore(tempFile("outbox_ack_await"))
+        // AwaitingDesktopAck is the transport outcome after ["OK", id, true]
+        // arrived but no verified iyou-sync-delta-ack beat the timeout.
+        val (service, bridge) = makeAckSeamService(outbox, SyncDeltaDeliveryOutcome.AwaitingDesktopAck)
+        enqueueOnePersonaItem(outbox)
+
+        val result = service.flushOutbox(
+            seed = SecureSeedBuffer(bridge.generateRootSeed()),
+            deviceDerivationIndex = 1L,
+            targetHomeDid = "did:key:z6MkDesktopHome",
+            relayEndpoints = listOf("ws://127.0.0.1:9"),
+            timeoutSeconds = 0.5
+        )
+
+        assertEquals(0, result.flushedCount)
+        assertEquals(1, result.awaitingAckCount)
+        assertEquals(0, result.remainingCount)
+        assertEquals(0, result.rejectedCount)
+        assertTrue(result.message.contains("awaiting iyou_home confirmation"))
+        assertTrue(result.message.contains("Offline Sync QR"))
+        // Non-destructive retention: still queued for retry / QR export.
+        assertEquals(1, outbox.listPendingItems().size)
+        // Offline QR fallback remains available and now carries the target DID.
+        assertNotNull(result.offlinePayloadUri)
+        assertTrue(result.offlinePayloadUri!!.contains("&target=did%3Akey%3Az6MkDesktopHome"))
+
+        val uri = service.generateOfflineSyncQrPayload(
+            SecureSeedBuffer(bridge.generateRootSeed()), 1L, "did:key:z6MkDesktopHome"
+        )
+        assertNotNull(uri)
+        assertTrue(uri.startsWith("iyouhome://sync?delta="))
+        assertTrue(uri.contains("&target=did%3Akey%3Az6MkDesktopHome"))
+        val encodedDelta = uri.substringAfter("delta=").substringBefore("&target=")
+        val bundleJson = String(Base64.getUrlDecoder().decode(encodedDelta), Charsets.UTF_8)
+        val bundle = Json.parseToJsonElement(bundleJson).jsonArray
+        assertEquals(1, bundle.size)
+        assertEquals("sync_delta", bundle[0].jsonObject["type"]?.jsonPrimitive?.contentOrNull)
+
+        // No target DID -> no `target` parameter is appended.
+        val untargeted = service.generateOfflineSyncQrPayload(
+            SecureSeedBuffer(bridge.generateRootSeed()), 1L, "  "
+        )
+        assertNotNull(untargeted)
+        assertFalse(untargeted.contains("&target="))
+    }
+
+    @Test
+    fun testFlushDeletesItemOnConfirmedDesktopAck() = runBlocking {
+        val outbox = FileHomeSyncOutboxStore(tempFile("outbox_ack_ok"))
+        val (service, bridge) = makeAckSeamService(outbox, SyncDeltaDeliveryOutcome.Confirmed)
+        enqueueOnePersonaItem(outbox)
+
+        val result = service.flushOutbox(
+            seed = SecureSeedBuffer(bridge.generateRootSeed()),
+            deviceDerivationIndex = 1L,
+            targetHomeDid = "did:key:z6MkDesktopHome",
+            relayEndpoints = listOf("ws://127.0.0.1:9"),
+            timeoutSeconds = 0.5
+        )
+
+        assertEquals(1, result.flushedCount)
+        assertEquals(0, result.awaitingAckCount)
+        assertEquals(0, result.remainingCount)
+        assertTrue(result.message.contains("Synchronized 1 delta(s) via Nostr relay."))
+        assertTrue(outbox.listPendingItems().isEmpty())
+        assertNull(result.offlinePayloadUri)
+
+        // Nothing left to export.
+        assertNull(
+            service.generateOfflineSyncQrPayload(
+                SecureSeedBuffer(bridge.generateRootSeed()), 1L, "did:key:z6MkDesktopHome"
+            )
+        )
+    }
+
+    @Test
+    fun testFlushRetainsAndSurfacesOnDesktopRejection() = runBlocking {
+        val outbox = FileHomeSyncOutboxStore(tempFile("outbox_ack_reject"))
+        val (service, bridge) = makeAckSeamService(
+            outbox,
+            SyncDeltaDeliveryOutcome.Rejected("ERR_ENCLAVE_LOCKED")
+        )
+        enqueueOnePersonaItem(outbox)
+
+        val result = service.flushOutbox(
+            seed = SecureSeedBuffer(bridge.generateRootSeed()),
+            deviceDerivationIndex = 1L,
+            targetHomeDid = "did:key:z6MkDesktopHome",
+            relayEndpoints = listOf("ws://127.0.0.1:9"),
+            timeoutSeconds = 0.5
+        )
+
+        assertEquals(0, result.flushedCount)
+        assertEquals(1, result.rejectedCount)
+        assertEquals(1, result.remainingCount)
+        assertEquals("ERR_ENCLAVE_LOCKED", result.rejectionError)
+        assertTrue(result.message.contains("ERR_ENCLAVE_LOCKED"))
+        assertEquals(1, outbox.listPendingItems().size)
+    }
+
+    @Test
+    fun testAwaitingAckDoesNotAdvanceLastSyncedAtButStillPulls() = runBlocking {
+        val stub = StubFlushService(
+            flushResult = HomeSyncFlushResult(
+                flushedCount = 0,
+                remainingCount = 0,
+                isOnlineSuccess = false,
+                message = "Sent to relay — awaiting iyou_home confirmation (keep desktop unlocked or use Offline Sync QR)",
+                awaitingAckCount = 1
+            ),
+            pullOutcome = ManifestPullOutcome.NoManifest
+        )
+        val (store, _, _) = makeStore(flushService = stub)
+        store.dispatch(EnclaveIntent.CreateNewEnclave)
+        pairExistingStore(store)
+
+        store.dispatch(EnclaveIntent.FlushHomeSyncOutbox)
+
+        val state = store.getState()
+        assertNull(state.lastSyncedAt)
+        assertTrue(state.statusMessage?.contains("awaiting iyou_home confirmation") == true)
+        assertTrue(state.statusMessage?.contains("Offline Sync QR") == true)
+        assertTrue(state.statusMessage?.contains("partial sync") == true)
+        // The kind-30078 manifest pull still executed after the push.
+        assertEquals(1, stub.pullCallCount)
+    }
+
+    @Test
+    fun testDesktopRejectionSurfacesErrorAndDoesNotAdvanceLastSyncedAt() = runBlocking {
+        val stub = StubFlushService(
+            flushResult = HomeSyncFlushResult(
+                flushedCount = 0,
+                remainingCount = 1,
+                isOnlineSuccess = false,
+                message = "iyou_home rejected 1 mutation(s): ERR_ENCLAVE_LOCKED",
+                rejectedCount = 1,
+                rejectionError = "ERR_ENCLAVE_LOCKED"
+            ),
+            pullOutcome = ManifestPullOutcome.NoManifest
+        )
+        val (store, _, _) = makeStore(flushService = stub)
+        store.dispatch(EnclaveIntent.CreateNewEnclave)
+        pairExistingStore(store)
+
+        store.dispatch(EnclaveIntent.FlushHomeSyncOutbox)
+
+        val state = store.getState()
+        assertNull(state.lastSyncedAt)
+        assertTrue(state.statusMessage?.contains("ERR_ENCLAVE_LOCKED") == true)
+        assertTrue(state.statusMessage?.contains("partial sync") == true)
+        assertEquals(1, stub.pullCallCount)
     }
 }

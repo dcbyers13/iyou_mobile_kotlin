@@ -918,7 +918,11 @@ class EnclaveStore(
             is EnclaveIntent.GenerateOfflineSyncQr -> {
                 try {
                     val seed = sessionManager.getUnlockedSeed()
-                    val payload = homeSyncFlushService.generateOfflineSyncQrPayload(seed, 1L)
+                    val payload = homeSyncFlushService.generateOfflineSyncQrPayload(
+                        seed,
+                        1L,
+                        _state.value.pairedHomeDeviceDid?.trim().orEmpty()
+                    )
                     if (payload != null) {
                         _state.value = _state.value.copy(
                             offlineSyncQrPayload = payload,
@@ -1741,6 +1745,8 @@ class EnclaveStore(
             val targetHome = _state.value.pairedHomeDeviceDid?.trim().orEmpty()
             var pushMessage = "Outbox empty"
             var pushFailedCount = 0
+            var pushAwaitingAckCount = 0
+            var pushRejectionError: String? = null
             var pushFailure: String? = null
             var offlineSyncQrPayload: String? = null
             val pushSkippedNoHome = targetHome.isEmpty()
@@ -1757,8 +1763,14 @@ class EnclaveStore(
                         timeoutSeconds = 12.0
                     )
                     pushFailedCount = result.remainingCount
+                    pushAwaitingAckCount = result.awaitingAckCount
+                    pushRejectionError = result.rejectionError
                     offlineSyncQrPayload = result.offlinePayloadUri
-                    pushMessage = if (result.remainingCount > 0 || result.flushedCount > 0) {
+                    // Relay-accepted but desktop-unconfirmed deltas stay queued
+                    // and say so explicitly; the message comes from the flush
+                    // service ("Sent to relay — awaiting iyou_home confirmation
+                    // (keep desktop unlocked or use Offline Sync QR)").
+                    pushMessage = if (result.remainingCount > 0 || result.flushedCount > 0 || result.awaitingAckCount > 0) {
                         result.message
                     } else {
                         "Outbox empty"
@@ -1769,6 +1781,15 @@ class EnclaveStore(
                 }
             }
             val pendingUnpushed = pushSkippedNoHome && homeSyncOutboxStore.listPendingItems().isNotEmpty()
+            // Items retained as awaiting-desktop-ack / desktop-rejected are
+            // queued but NOT converged: they block `lastSyncedAt` below while
+            // the manifest pull still runs. The awaiting message must stay
+            // visible so the user knows to keep the desktop unlocked or use
+            // the Offline Sync QR.
+            val pushAwaitingDesktopAck = pushAwaitingAckCount > 0
+            if (pushAwaitingDesktopAck && pushRejectionError == null) {
+                pushMessage = "Sent to relay — awaiting iyou_home confirmation (keep desktop unlocked or use Offline Sync QR)"
+            }
 
             // Pull (always runs when the seed is unlocked): fetch the latest
             // kind 30078 manifest sync addressed to the Level 1 device DID and
@@ -1814,7 +1835,8 @@ class EnclaveStore(
             }
 
             val fullySuccessful = pushFailedCount == 0 && pushFailure == null &&
-                pullFailure == null && !pendingUnpushed
+                pullFailure == null && !pendingUnpushed &&
+                !pushAwaitingDesktopAck && pushRejectionError == null
             if (fullySuccessful) {
                 // Only a fully successful push+pull advances "Last synced".
                 val pullPart = if (pullApplied) {
