@@ -132,4 +132,12 @@ sealed class EnclaveIntent {
     object PanicLock : EnclaveIntent()
     object ElevateStepUpLock : EnclaveIntent()
     object UnpairAndWipeCompanion : EnclaveIntent()
+
+    // 2-of-3 Inner Circle social recovery
+    data class IssueRecoveryShards(val passphrase: String? = null) : EnclaveIntent()
+    data class RecoverFromShards(val shareUris: List<String>) : EnclaveIntent()
+    object DismissRecoveryShards : EnclaveIntent()
+
+    // Kind 9113 attestation revocation ingestion
+    data class IngestRevocationEvent(val eventJson: String) : EnclaveIntent()
 }

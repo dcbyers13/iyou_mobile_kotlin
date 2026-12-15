@@ -69,10 +69,16 @@ class DeepLinkRouterTest {
 
     @Test
     fun testAllowLocalhostDebugHttpOrigin() {
+        // Loopback cleartext is a debug-only allowance (`allowLoopbackHttp`,
+        // wired from `BuildConfig.DEBUG` in the app); the default router is
+        // strict HTTPS and must reject the same origin (Track A test 5).
         val challengeId = UUID.randomUUID()
         val uriString = "iyouauth://sign?ch=$challengeId&url=http://127.0.0.1:8000"
-        val route = router.parse(uriString)
+        val route = DeepLinkRouter(allowLoopbackHttp = true).parse(uriString)
         assertTrue(route is ParsedRoute.AuthChallengeRoute)
+        assertFailsWith<EnclaveError.InvalidOrigin> {
+            router.parse(uriString)
+        }
     }
 
     @Test

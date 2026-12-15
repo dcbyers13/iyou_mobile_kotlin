@@ -55,6 +55,12 @@ class DefaultManualSignChallengeUseCase(
     private val deepLinkRouter: DeepLinkRouter = DeepLinkRouter()
 ) : ManualSignChallengeUseCase {
 
+    /**
+     * Loopback cleartext allowance follows the wired [DeepLinkRouter]:
+     * `false` (strict HTTPS) in Release, `true` only for debug loopback IdPs.
+     */
+    val allowLoopbackHttp: Boolean get() = deepLinkRouter.allowLoopbackHttp
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -87,6 +93,9 @@ class DefaultManualSignChallengeUseCase(
             ?: throw EnclaveError.InvalidChallengeUri(
                 "Raw challenge UUID has no IdP origin to submit to; paste the full iyouauth://sign URI"
             )
+        // Defense-in-depth: re-validate the submit origin under the same
+        // strict HTTPS policy the router enforces on inbound deep links.
+        DeepLinkRouter.validateOrigin(origin, allowLoopbackHttp)
         val normalizedChallenge = parsed.challenge.trim().lowercase()
         val vp = sign(parsed, persona)
         val response = idpClient.verify(

@@ -129,6 +129,9 @@ class EnclaveStore(
             }
             is EnclaveIntent.CreateNewEnclave -> {
                 try {
+                    // RFC-005: a dependent custody leaf holds no root seed and
+                    // must never consolidate a full root (greenfield or import).
+                    if (_state.value.isDependentLeaf) throw EnclaveError.RootAnchorRestricted
                     val rawSeed = cryptoBridge.generateRootSeed()
                     importSeedInternal(rawSeed)
                     preferencesStore.savePairedHomeDeviceDid(null)
@@ -147,6 +150,7 @@ class EnclaveStore(
             }
             is EnclaveIntent.ImportSeedBytes -> {
                 try {
+                    if (_state.value.isDependentLeaf) throw EnclaveError.RootAnchorRestricted
                     importSeedInternal(intent.bytes)
                     _state.value = _state.value.copy(
                         hasBackedUpVault = true,
@@ -160,6 +164,7 @@ class EnclaveStore(
             }
             is EnclaveIntent.ImportManifest -> {
                 try {
+                    if (_state.value.isDependentLeaf) throw EnclaveError.RootAnchorRestricted
                     importManifestInternal(intent.manifest, intent.pairedHomeDeviceDid)
                     _state.value = _state.value.copy(
                         hasBackedUpVault = true,
@@ -188,6 +193,7 @@ class EnclaveStore(
             }
             is EnclaveIntent.PairDesktop -> {
                 try {
+                    if (_state.value.isDependentLeaf) throw EnclaveError.RootAnchorRestricted
                     val seedBytes = cryptoBridge.decryptPairingPayload(intent.payloadUri, intent.pin)
                     importSeedInternal(seedBytes)
                     _state.value = _state.value.copy(
@@ -451,11 +457,27 @@ class EnclaveStore(
                 )
             }
             is EnclaveIntent.AddRelayEndpoint -> {
-                val current = _state.value.relayEndpoints
-                if (!current.contains(intent.endpointUrl)) {
-                    val updated = current + intent.endpointUrl
-                    _state.value = _state.value.copy(relayEndpoints = updated)
-                    preferencesStore.saveRelayEndpoints(updated)
+                try {
+                    val endpointUri = try {
+                        java.net.URI.create(intent.endpointUrl.trim())
+                    } catch (_: Exception) {
+                        throw EnclaveError.InvalidOrigin("Malformed relay endpoint: ${intent.endpointUrl}")
+                    }
+                    DeepLinkRouter.validateRelayUrl(endpointUri, deepLinkRouter.allowLoopbackHttp)
+                    val current = _state.value.relayEndpoints
+                    if (!current.contains(intent.endpointUrl)) {
+                        val updated = current + intent.endpointUrl
+                        preferencesStore.saveRelayEndpoints(updated)
+                        _state.value = _state.value.copy(relayEndpoints = updated, error = null)
+                    } else {
+                        _state.value = _state.value.copy(error = null)
+                    }
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(
+                        error = EnclaveError.InvalidOrigin(e.message ?: "Invalid relay endpoint")
+                    )
                 }
             }
             is EnclaveIntent.RemoveRelayEndpoint -> {
@@ -467,17 +489,38 @@ class EnclaveStore(
                     } else {
                         _state.value.activeRelayUrl
                     }
-                    _state.value = _state.value.copy(
-                        relayEndpoints = updated,
-                        activeRelayUrl = newActive
-                    )
-                    preferencesStore.saveRelayEndpoints(updated)
+                    try {
+                        preferencesStore.saveRelayEndpoints(updated)
+                        _state.value = _state.value.copy(
+                            relayEndpoints = updated,
+                            activeRelayUrl = newActive,
+                            error = null
+                        )
+                    } catch (e: Exception) {
+                        _state.value = _state.value.copy(
+                            error = if (e is EnclaveError) e else EnclaveError.CryptoBridgeFailed(e.message ?: "Failed to save relay endpoints")
+                        )
+                    }
                 }
             }
             is EnclaveIntent.SelectRelayEndpoint -> {
-                _state.value = _state.value.copy(activeRelayUrl = intent.endpointUrl)
-                val status = relayProber.probe(intent.endpointUrl)
-                _state.value = _state.value.copy(relayStatus = status)
+                try {
+                    val endpointUri = try {
+                        java.net.URI.create(intent.endpointUrl.trim())
+                    } catch (_: Exception) {
+                        throw EnclaveError.InvalidOrigin("Malformed relay endpoint: ${intent.endpointUrl}")
+                    }
+                    DeepLinkRouter.validateRelayUrl(endpointUri, deepLinkRouter.allowLoopbackHttp)
+                    _state.value = _state.value.copy(activeRelayUrl = intent.endpointUrl, error = null)
+                    val status = relayProber.probe(intent.endpointUrl)
+                    _state.value = _state.value.copy(relayStatus = status)
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(
+                        error = EnclaveError.InvalidOrigin(e.message ?: "Invalid relay endpoint")
+                    )
+                }
             }
             is EnclaveIntent.LockNow, is EnclaveIntent.LockImmediately -> {
                 sessionManager.lockImmediately()
@@ -659,6 +702,12 @@ class EnclaveStore(
                         }
                         is ParsedRoute.ManifestSyncRoute -> {
                             applyManifestSyncPayloadUriInternal(route.payload)
+                        }
+                        is ParsedRoute.RecoveryShardRoute -> {
+                            _state.value = _state.value.copy(
+                                statusMessage = "Recovery Shard Captured",
+                                error = null
+                            )
                         }
                         is ParsedRoute.UnrecognizedRoute -> {
                             _state.value = _state.value.copy(
@@ -1013,6 +1062,47 @@ class EnclaveStore(
             is EnclaveIntent.UnpairAndWipeCompanion -> {
                 unpairAndWipeCompanion()
             }
+            is EnclaveIntent.IssueRecoveryShards -> {
+                try {
+                    val bundles = issueRecoveryShardsInternal(intent.passphrase)
+                    _state.value = _state.value.copy(
+                        recoveryShardBundles = bundles,
+                        statusMessage = "Recovery Shards Issued",
+                        error = null
+                    )
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(
+                        error = EnclaveError.CryptoBridgeFailed(e.message ?: "Shard issuance failed")
+                    )
+                }
+            }
+            is EnclaveIntent.RecoverFromShards -> {
+                try {
+                    recoverFromShardsInternal(intent.shareUris)
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(
+                        error = EnclaveError.CryptoBridgeFailed(e.message ?: "Shard recovery failed")
+                    )
+                }
+            }
+            is EnclaveIntent.DismissRecoveryShards -> {
+                _state.value = _state.value.copy(recoveryShardBundles = emptyList())
+            }
+            is EnclaveIntent.IngestRevocationEvent -> {
+                try {
+                    ingestRevocationEventInternal(intent.eventJson)
+                } catch (e: EnclaveError) {
+                    _state.value = _state.value.copy(error = e)
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(
+                        error = EnclaveError.InvalidChallengeUri(e.message ?: "Revocation ingestion failed")
+                    )
+                }
+            }
         }
     }
 
@@ -1359,6 +1449,122 @@ class EnclaveStore(
         // Greenfield creation, `.iyoubackup`/social-recovery seed import, and
         // desktop pairing all funnel through here: resume any stashed deep link.
         resumePendingPostOnboardingDeepLinkInternal()
+    }
+
+    // MARK: - RFC-005 Guarded High-Stakes Operations (Disclosure Cards, Backup Export & Revocation)
+
+    /**
+     * Signs a Project Zero disclosure card (`Level0` or `Level0_5`).
+     * Strictly fails closed with [EnclaveError.RootAnchorRestricted] when
+     * operating as an RFC-005 dependent custody leaf (`isDependentLeaf`).
+     */
+    suspend fun signDisclosureCard(
+        trustTier: String,
+        disclosedIndices: List<Long>,
+        recipientDid: String? = null
+    ): String {
+        if (_state.value.isDependentLeaf) throw EnclaveError.RootAnchorRestricted
+        val seed = sessionManager.getUnlockedSeed()
+        return cryptoBridge.signDisclosureCard(
+            rootSeed = seed,
+            trustTier = trustTier,
+            disclosedIndices = disclosedIndices,
+            recipientDid = recipientDid
+        )
+    }
+
+    /**
+     * Exports an encrypted `.iyoubackup` master seed & vault archive.
+     * Strictly fails closed with [EnclaveError.RootAnchorRestricted] when
+     * operating as an RFC-005 dependent custody leaf (`isDependentLeaf`).
+     */
+    suspend fun exportVaultBackup(passphrase: String): String {
+        if (_state.value.isDependentLeaf) throw EnclaveError.RootAnchorRestricted
+        val seed = sessionManager.getUnlockedSeed()
+        val personasJson = json.encodeToString(
+            kotlinx.serialization.builtins.ListSerializer(Persona.serializer()),
+            _state.value.availablePersonas.sortedBy { it.index }
+        )
+        val contactsJson = contactStore.exportContactsJson()
+        val encrypted = cryptoBridge.exportVaultBackup(
+            rootSeed = seed,
+            personasJson = personasJson,
+            contactsJson = contactsJson,
+            passphrase = passphrase
+        )
+        _state.value = _state.value.copy(hasBackedUpVault = true)
+        return encrypted
+    }
+
+    /**
+     * Ingests a signed Nostr `kind: 9113` attestation revocation event into
+     * [ContactStore]. Throws on malformed/wrong-kind events (fail-closed).
+     */
+    suspend fun ingestRevocationEvent(eventJson: String): me.iyou.mobile.core.domain.models.PeerContact? =
+        ingestRevocationEventInternal(eventJson)
+
+    private suspend fun ingestRevocationEventInternal(eventJson: String): me.iyou.mobile.core.domain.models.PeerContact? {
+        val revoked = contactStore.ingestRevocationEvent(eventJson)
+        _state.value = _state.value.copy(
+            statusMessage = revoked?.let { "Attestation Revoked: ${it.displayName}" } ?: _state.value.statusMessage,
+            error = null
+        )
+        return revoked
+    }
+
+    // MARK: - 2-of-3 Inner Circle Social Recovery
+
+    /**
+     * Split the root seed into 3 sealed guardian shards. Requires >= 3
+     * Level 0 Inner Circle contacts. Fails closed as a dependent leaf.
+     * The unlocked in-memory seed is the sole source of shard material;
+     * [passphrase] is accepted for parity with the step-up-authenticated UI
+     * ceremony and is not mixed into the Shamir shares (Rust owns the math).
+     */
+    suspend fun issueRecoveryShards(passphrase: String? = null): List<RecoveryShardBundle> {
+        val bundles = issueRecoveryShardsInternal(passphrase)
+        _state.value = _state.value.copy(recoveryShardBundles = bundles)
+        return bundles
+    }
+
+    private suspend fun issueRecoveryShardsInternal(passphrase: String?): List<RecoveryShardBundle> {
+        if (_state.value.isDependentLeaf) throw EnclaveError.RootAnchorRestricted
+        val guardians = contactStore.listContacts()
+            .filter { it.trustLevel == me.iyou.mobile.core.domain.models.PeerTrustLevel.LEVEL0 && !it.isRevoked }
+        if (guardians.size < 3) {
+            throw EnclaveError.CryptoBridgeFailed(
+                "Recovery requires at least 3 active Inner Circle (Level 0) contacts."
+            )
+        }
+        val seed = sessionManager.getUnlockedSeed()
+        val selected = guardians.take(3)
+        val shares = cryptoBridge.splitRootSeedShards(seed, selected.map { it.peerId })
+        return selected.mapIndexed { index, guardian ->
+            val bundle = shares[index]
+            RecoveryShardBundle(
+                guardianDid = guardian.peerId,
+                encryptedBundle = bundle,
+                shareUri = "iyourecover://shard?bundle=$bundle"
+            )
+        }
+    }
+
+    /**
+     * Reconstruct the 32-byte root seed from any 2 presented guardian shards
+     * and import it as the active vault. Fails closed as a dependent leaf,
+     * on fewer than 2 shards, and on malformed/tampered/inconsistent shares.
+     */
+    suspend fun recoverFromShards(shareUris: List<String>) {
+        recoverFromShardsInternal(shareUris)
+    }
+
+    private suspend fun recoverFromShardsInternal(shareUris: List<String>) {
+        if (_state.value.isDependentLeaf) throw EnclaveError.RootAnchorRestricted
+        if (shareUris.size < 2) {
+            throw EnclaveError.CryptoBridgeFailed("At least 2 guardian shards are required")
+        }
+        val seedBytes = cryptoBridge.reconstructRootSeedFromShards(shareUris)
+        importSeedInternal(seedBytes)
     }
 
     private suspend fun updatePersonaProfileInternal(
@@ -2028,6 +2234,7 @@ class EnclaveStore(
         val expiresAt = System.currentTimeMillis() + _state.value.graceWindow.seconds * 1000L
         _state.value = _state.value.copy(
             isDependentLeaf = true,
+            guardianDid = bundle.guardianDid?.trim()?.takeIf { it.isNotEmpty() },
             hasBackedUpVault = true,
             isUnbackedBannerDismissed = true,
             availablePersonas = listOf(leafPersona),
@@ -2240,6 +2447,8 @@ class EnclaveStore(
             pendingMergeCandidates = emptyList(),
             hasBackedUpVault = false,
             isDependentLeaf = false,
+            guardianDid = null,
+            recoveryShardBundles = emptyList(),
             isStepUpLockActive = false,
             hasConfiguredPin = false,
             pairedHomeDeviceDid = null,

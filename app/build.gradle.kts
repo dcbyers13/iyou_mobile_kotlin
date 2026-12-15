@@ -21,7 +21,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -40,6 +41,10 @@ android {
 
     buildFeatures {
         compose = true
+        // AGP 8 disables BuildConfig generation by default; the app gates
+        // loopback cleartext allowances on BuildConfig.DEBUG (see
+        // AppEnvironment), so generation must stay enabled.
+        buildConfig = true
     }
 
     sourceSets {

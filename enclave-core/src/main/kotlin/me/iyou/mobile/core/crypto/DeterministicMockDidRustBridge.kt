@@ -197,7 +197,7 @@ class DeterministicMockDidRustBridge : DidRustBridge {
         val issuerDid = "did:key:z6MkMockIssuer$trustTier"
         val aliases = disclosedIndices.map { "\"did:key:z6MkMockAlias$it\"" }.joinToString(",")
         val recStr = recipientDid ?: ""
-        return """{"id":"urn:uuid:${UUID.randomUUID()}","issuer":"$issuerDid","trustTier":"$trustTier","disclosedAliases":[$aliases],"recipientDid":"$recStr","proof":{"proofValue":"00".repeat(64)}}"""
+        return """{"id":"urn:uuid:${UUID.randomUUID()}","issuer":"$issuerDid","trustTier":"$trustTier","disclosedAliases":[$aliases],"recipientDid":"$recStr","proof":{"proofValue":"${"00".repeat(64)}"}}"""
     }
 
     override fun verifyDisclosureCard(cardJson: String): VerifiedDisclosureCard {
@@ -292,7 +292,9 @@ class DeterministicMockDidRustBridge : DidRustBridge {
         if (deviceDerivationIndex == 0L) throw EnclaveError.RootAnchorRestricted
         val seedBytes = rootSeed.copyBytes()
         val shortHex = seedBytes.take(4).joinToString("") { "%02x".format(it) }
-        val deviceDid = "did:key:z6Mk${shortHex}dev${deviceDerivationIndex}"
+        // Device DID must match derivePersona exactly (Rust derives both from
+        // the same Ed25519 index-1 keypair; keep the mock consistent).
+        val deviceDid = derivePersona(rootSeed, deviceDerivationIndex).didKey
         return SignedSyncDelta(
             deviceDid = deviceDid,
             payloadJson = payloadJson.trim(),

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release transport lockdown: cleartext HTTP/WS is denied platform-wide.
+     Debug builds override this with src/debug/res/xml/network_security_config.xml,
+     which permits loopback cleartext for local IdP/relay development only. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

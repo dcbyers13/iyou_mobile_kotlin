@@ -16,6 +16,17 @@ import me.iyou.mobile.core.router.DependentProvisioningBundle
 import me.iyou.mobile.core.router.InboundContactProposal
 
 /**
+ * One sealed 2-of-3 Inner Circle guardian shard (`iyourecover://shard?bundle=...`).
+ * [encryptedBundle] is the opaque Rust-produced share payload; [shareUri] is
+ * its transportable deep-link form for manual guardian delivery.
+ */
+data class RecoveryShardBundle(
+    val guardianDid: String,
+    val encryptedBundle: String,
+    val shareUri: String
+)
+
+/**
  * An inbound deep link that arrived before a vault existed (`EnclaveStatus.Uninitialized`).
  *
  * The parsed payload is stashed verbatim instead of opening its dialog on an empty
@@ -133,7 +144,9 @@ data class EnclaveViewState(
     val syncAppIconToTheme: Boolean = false,
     val isStepUpLockActive: Boolean = false,
     val hasConfiguredPin: Boolean = false,
-    val pairedHomeDeviceDid: String? = null
+    val pairedHomeDeviceDid: String? = null,
+    val guardianDid: String? = null,
+    val recoveryShardBundles: List<RecoveryShardBundle> = emptyList()
 ) {
     val personas: List<Persona>
         get() = availablePersonas

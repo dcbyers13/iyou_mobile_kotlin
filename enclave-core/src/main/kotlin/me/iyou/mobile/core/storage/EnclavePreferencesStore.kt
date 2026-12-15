@@ -7,8 +7,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import me.iyou.mobile.core.domain.models.EnclaveAccentColor
+import me.iyou.mobile.core.domain.models.EnclaveError
 import me.iyou.mobile.core.domain.models.EnclaveThemeMode
+import me.iyou.mobile.core.router.DeepLinkRouter
 import java.io.File
+import java.net.URI
 import java.util.UUID
 
 interface EnclavePreferencesStore {
@@ -67,10 +70,19 @@ class InMemoryEnclavePreferencesStore(
     private var backgroundImageFilename: String? = null,
     private var syncAppIconToTheme: Boolean = false,
     private var stepUpLockActive: Boolean = false,
-    private var pairedHomeDeviceDid: String? = null
+    private var pairedHomeDeviceDid: String? = null,
+    private val allowLoopbackHttp: Boolean = false
 ) : EnclavePreferencesStore {
     private val mutex = Mutex()
     private val inMemoryWallpaperBytes = mutableMapOf<String, ByteArray>()
+
+    init {
+        // Hydration: drop any relay that fails the transport policy (e.g. a
+        // stale debug `ws://` loopback persisted before a Release upgrade).
+        val valid = endpoints.filter { isValidRelay(it, allowLoopbackHttp) }
+        endpoints.clear()
+        endpoints.addAll(valid.ifEmpty { listOf(DEFAULT_RELAY_URL) })
+    }
 
     override suspend fun isSimpleMode(): Boolean = mutex.withLock { simpleMode }
 
@@ -83,6 +95,7 @@ class InMemoryEnclavePreferencesStore(
     }
 
     override suspend fun saveRelayEndpoints(newEndpoints: List<String>): Unit = mutex.withLock {
+        validateRelayEndpoints(newEndpoints, allowLoopbackHttp)
         endpoints.clear()
         endpoints.addAll(newEndpoints)
     }
@@ -145,7 +158,8 @@ class InMemoryEnclavePreferencesStore(
 }
 
 class FileEnclavePreferencesStore(
-    private val storageFile: File? = null
+    private val storageFile: File? = null,
+    private val allowLoopbackHttp: Boolean = false
 ) : EnclavePreferencesStore {
     private val mutex = Mutex()
     private val json = Json {
@@ -167,10 +181,14 @@ class FileEnclavePreferencesStore(
     }
 
     override suspend fun getRelayEndpoints(): List<String> = mutex.withLock {
-        loadModel().relayEndpoints
+        // Hydration: strip stale cleartext/loopback relays persisted by a
+        // debug build so Release cold boot only ever sees `wss://` endpoints.
+        val valid = loadModel().relayEndpoints.filter { isValidRelay(it, allowLoopbackHttp) }
+        valid.ifEmpty { listOf(DEFAULT_RELAY_URL) }
     }
 
     override suspend fun saveRelayEndpoints(endpoints: List<String>) = mutex.withLock {
+        validateRelayEndpoints(endpoints, allowLoopbackHttp)
         val current = loadModel()
         saveModel(current.copy(relayEndpoints = endpoints))
     }
@@ -279,5 +297,34 @@ class FileEnclavePreferencesStore(
         val file = storageFile ?: return
         file.parentFile?.mkdirs()
         file.writeText(json.encodeToString(model))
+    }
+}
+
+/** Canonical default relay used whenever no valid endpoint survives hydration. */
+private const val DEFAULT_RELAY_URL = "wss://relay.iyou.me"
+
+/** True when [endpoint] parses and passes the shared WSS transport policy. */
+private fun isValidRelay(endpoint: String, allowLoopbackHttp: Boolean): Boolean = try {
+    DeepLinkRouter.validateRelayUrl(URI.create(endpoint.trim()), allowLoopbackHttp)
+    true
+} catch (_: Exception) {
+    false
+}
+
+/**
+ * Fail-closed relay validation for saves: at least one endpoint is required
+ * and every endpoint must satisfy the WSS transport policy.
+ */
+private fun validateRelayEndpoints(endpoints: List<String>, allowLoopbackHttp: Boolean) {
+    if (endpoints.isEmpty()) {
+        throw EnclaveError.InvalidOrigin("At least one valid WSS relay endpoint is required")
+    }
+    for (endpoint in endpoints) {
+        val uri = try {
+            URI.create(endpoint.trim())
+        } catch (_: Exception) {
+            throw EnclaveError.InvalidOrigin("Malformed relay endpoint: $endpoint")
+        }
+        DeepLinkRouter.validateRelayUrl(uri, allowLoopbackHttp)
     }
 }

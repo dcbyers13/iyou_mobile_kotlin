@@ -76,10 +76,66 @@ sealed class ParsedRoute {
     data class CredentialImportRoute(val proposal: CredentialImportProposal) : ParsedRoute()
     data class CredentialPresentRoute(val request: CredentialPresentationRequest) : ParsedRoute()
     data class ManifestSyncRoute(val payload: String) : ParsedRoute()
+    data class RecoveryShardRoute(val bundle: String) : ParsedRoute()
     data class UnrecognizedRoute(val uriString: String) : ParsedRoute()
 }
 
-class DeepLinkRouter {
+/**
+ * Parses inbound `iyouauth://`, `iyouhome://`, `iyoucontact://`, `iyoucard://`,
+ * `iyoucred://`, `iyourecover://`, and `https://iyou.me` Universal/App Links.
+ *
+ * Transport policy: `https://` origins and `wss://` relays are always accepted.
+ * Loopback cleartext (`http://127.0.0.1`, `http://localhost`, `http://10.0.2.2`,
+ * `ws://` equivalents) is accepted only when [allowLoopbackHttp] is `true`
+ * (debug builds wire `BuildConfig.DEBUG`); it defaults to `false` so every
+ * Release build fails closed on plaintext/loopback endpoints.
+ */
+class DeepLinkRouter(val allowLoopbackHttp: Boolean = false) {
+
+    companion object {
+        private val loopbackHosts = setOf("127.0.0.1", "localhost", "10.0.2.2")
+
+        /**
+         * Validates a WebSocket relay endpoint URL.
+         *
+         * `wss://` with a non-empty host is always accepted. Loopback `ws://`
+         * is accepted only when [allowLoopbackHttp] is `true`. All other
+         * cleartext relay endpoints fail closed.
+         */
+        fun validateRelayUrl(uri: URI, allowLoopbackHttp: Boolean = false) {
+            val scheme = uri.scheme?.lowercase()?.takeIf { it.isNotEmpty() }
+                ?: throw EnclaveError.InvalidOrigin("Missing relay URL scheme")
+            val host = uri.host?.lowercase()?.takeIf { it.isNotEmpty() }
+                ?: throw EnclaveError.InvalidOrigin("Missing relay URL host: $uri")
+            if (scheme == "wss") return
+            if (scheme == "ws") {
+                if (allowLoopbackHttp && loopbackHosts.contains(host)) return
+                throw EnclaveError.InvalidOrigin("Insecure ws:// relay URLs are forbidden: $uri. WSS required.")
+            }
+            throw EnclaveError.InvalidOrigin("Unsupported relay scheme: $scheme")
+        }
+
+        /**
+         * Validates an IdP, callback, or return origin URL.
+         *
+         * `https://` with a non-empty host is always accepted. Loopback
+         * `http://` is accepted only when [allowLoopbackHttp] is `true`.
+         * All other plaintext origins fail closed.
+         */
+        fun validateOrigin(uri: URI, allowLoopbackHttp: Boolean = false) {
+            val scheme = uri.scheme?.lowercase()?.takeIf { it.isNotEmpty() }
+                ?: throw EnclaveError.InvalidOrigin("Missing URL scheme")
+            val host = uri.host?.lowercase()?.takeIf { it.isNotEmpty() }
+                ?: throw EnclaveError.InvalidOrigin("Missing URL host: $uri")
+            if (scheme == "https") return
+            if (scheme == "http") {
+                if (allowLoopbackHttp && loopbackHosts.contains(host)) return
+                throw EnclaveError.InvalidOrigin("HTTP origins are forbidden: $uri. HTTPS required.")
+            }
+            throw EnclaveError.InvalidOrigin("Unsupported scheme: $scheme")
+        }
+    }
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -98,6 +154,7 @@ class DeepLinkRouter {
 
         // 1. Universal Link: https://iyou.me/airlock/?invite=<token>
         if (host == "iyou.me" && uri.path != null && uri.path.contains("airlock")) {
+            validateOrigin(uri)
             val inviteToken = queryParams["invite"]
             if (inviteToken.isNullOrEmpty()) {
                 throw EnclaveError.InvalidChallengeUri("Missing 'invite' parameter in airlock URL")
@@ -185,7 +242,18 @@ class DeepLinkRouter {
                 val frameId = queryParams["frame_id"].orEmpty()
                 val x25519 = queryParams["x25519"] ?: queryParams["desktop_x25519"].orEmpty()
                 val nonce = queryParams["nonce"].orEmpty()
-                val relayStr = queryParams["relay"] ?: "wss://relay.iyou.me"
+                val relayCandidate = queryParams["relay"]?.trim()?.takeIf { it.isNotEmpty() }
+                val relayStr = if (relayCandidate != null) {
+                    val parsedRelay = try {
+                        URI.create(relayCandidate)
+                    } catch (_: Exception) {
+                        throw EnclaveError.InvalidOrigin("Malformed pairing relay URL: $relayCandidate")
+                    }
+                    validateRelayUrl(parsedRelay)
+                    parsedRelay.toString()
+                } else {
+                    "wss://relay.iyou.me"
+                }
 
                 if (!hasCiphertext && frameId.isNotEmpty() && x25519.isNotEmpty() && nonce.isNotEmpty()) {
                     val frame = DesktopPairingFrame(
@@ -199,6 +267,15 @@ class DeepLinkRouter {
                 }
                 return ParsedRoute.PairingRoute(payload = uriString)
             }
+        }
+
+        // 2b. Inner Circle Recovery Shard: iyourecover://shard?bundle=<guardian_bundle>
+        if (scheme == "iyourecover") {
+            val bundle = queryParams["bundle"] ?: queryParams["data"] ?: queryParams["payload"]
+            if (!bundle.isNullOrEmpty()) {
+                return ParsedRoute.RecoveryShardRoute(bundle)
+            }
+            throw EnclaveError.InvalidChallengeUri("Missing 'bundle' parameter in recovery shard URL")
         }
 
         if (scheme == "iyoupair" || (scheme == "iyouauth" && host == "pair")) {
@@ -235,17 +312,34 @@ class DeepLinkRouter {
             validateOrigin(originUri)
 
             var nextUrl: URI? = null
-            queryParams["next"]?.let { nextParam ->
-                nextUrl = try {
-                    val decodedBytes = Base64.getDecoder().decode(nextParam)
-                    val decodedStr = String(decodedBytes, StandardCharsets.UTF_8)
-                    URI.create(decodedStr)
-                } catch (_: Exception) {
-                    try {
-                        URI.create(nextParam)
+            queryParams["next"]?.trim()?.takeIf { it.isNotEmpty() }?.let { nextParam ->
+                // Parse next URL (base64 / base64url encoded or direct URL) and
+                // enforce the same strict origin policy as the IdP origin.
+                val candidateUrl: URI? = run {
+                    var normalizedB64 = nextParam.replace('-', '+').replace('_', '/')
+                    while (normalizedB64.length % 4 != 0) normalizedB64 += "="
+                    val decodedStr = try {
+                        String(Base64.getDecoder().decode(normalizedB64), StandardCharsets.UTF_8)
                     } catch (_: Exception) {
                         null
                     }
+                    if (decodedStr != null && decodedStr.contains("://")) {
+                        try {
+                            URI.create(decodedStr)
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else {
+                        try {
+                            URI.create(nextParam)
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                }
+                if (candidateUrl != null) {
+                    validateOrigin(candidateUrl)
+                    nextUrl = candidateUrl
                 }
             }
 
@@ -263,6 +357,9 @@ class DeepLinkRouter {
         // iyoucontact://add?did={did}&pubkey={pubkey}&name={name}&level={level}&ver=1
         // Universal Link: https://chat.iyou.me/?add={did}&... or https://chat.iyou.me/add?...
         if (scheme == "iyoucontact" || (host == "chat.iyou.me" && (queryParams.containsKey("did") || queryParams.containsKey("add")))) {
+            if (scheme != "iyoucontact") {
+                validateOrigin(uri)
+            }
             val did = queryParams["did"] ?: queryParams["add"].orEmpty()
             if (did.isNotEmpty()) {
                 val name = queryParams["name"] ?: "Peer"
@@ -287,6 +384,9 @@ class DeepLinkRouter {
 
         // 5. Project Zero Disclosure Card: iyoucard://claim?card=... or https://iyou.me/card?card=...
         if (scheme == "iyoucard" || (host == "iyou.me" && uri.path != null && uri.path.contains("card"))) {
+            if (scheme != "iyoucard") {
+                validateOrigin(uri)
+            }
             val cardParam = queryParams["card"] ?: queryParams["data"]
             if (!cardParam.isNullOrEmpty()) {
                 return ParsedRoute.DisclosureCardRoute(cardParam)
@@ -325,6 +425,14 @@ class DeepLinkRouter {
                 val challenge = queryParams["challenge"] ?: queryParams["nonce"].orEmpty()
                 val credType = queryParams["type"] ?: queryParams["credential_type"] ?: "generic.verifiable.credential"
                 val callback = queryParams["callback"] ?: queryParams["callback_url"].orEmpty()
+                if (callback.isNotEmpty()) {
+                    val callbackUri = try {
+                        URI.create(callback)
+                    } catch (_: Exception) {
+                        throw EnclaveError.InvalidChallengeUri("Malformed callback URL in presentation request")
+                    }
+                    validateOrigin(callbackUri)
+                }
                 return ParsedRoute.CredentialPresentRoute(
                     CredentialPresentationRequest(
                         challenge = challenge,
@@ -455,33 +563,11 @@ class DeepLinkRouter {
     }
 
     private fun validateRelayUrl(uri: URI) {
-        val scheme = uri.scheme?.lowercase() ?: throw EnclaveError.InvalidOrigin("Missing relay URL scheme")
-        if (scheme == "wss") return
-        if (scheme == "ws") {
-            val allowedHosts = listOf("127.0.0.1", "localhost", "10.0.2.2")
-            val host = uri.host?.lowercase()
-            if (host != null && allowedHosts.contains(host)) {
-                return
-            }
-            throw EnclaveError.InvalidOrigin("Insecure ws:// relay URLs are forbidden: $uri. WSS required.")
-        }
-        throw EnclaveError.InvalidOrigin("Unsupported relay scheme: $scheme")
+        Companion.validateRelayUrl(uri, allowLoopbackHttp)
     }
 
     private fun validateOrigin(uri: URI) {
-        val scheme = uri.scheme?.lowercase() ?: throw EnclaveError.InvalidOrigin("Missing URL scheme")
-        if (scheme == "https") return
-
-        if (scheme == "http") {
-            val allowedHosts = listOf("127.0.0.1", "localhost", "10.0.2.2")
-            val host = uri.host?.lowercase()
-            if (host != null && allowedHosts.contains(host)) {
-                return
-            }
-            throw EnclaveError.InvalidOrigin("HTTP origins are forbidden: $uri. HTTPS required.")
-        }
-
-        throw EnclaveError.InvalidOrigin("Unsupported scheme: $scheme")
+        Companion.validateOrigin(uri, allowLoopbackHttp)
     }
 
     private fun parseQueryParams(query: String?): Map<String, String> {

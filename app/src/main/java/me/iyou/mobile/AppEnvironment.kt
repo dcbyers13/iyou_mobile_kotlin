@@ -95,13 +95,18 @@ class AppEnvironment(val application: Application) {
             authenticator = authenticator,
             cryptoBridge = cryptoBridge,
             idpClient = DefaultIdpVerifyClient(),
-            deepLinkRouter = DeepLinkRouter(),
+            // Release builds are strict HTTPS/WSS: loopback cleartext
+            // allowances exist only in debug builds (BuildConfig.DEBUG).
+            deepLinkRouter = DeepLinkRouter(allowLoopbackHttp = BuildConfig.DEBUG),
             contactStore = contactStore,
             credentialStore = credentialStore,
             personaCacheStore = FilePersonaCacheStore(personaCacheFile),
             homeSyncOutboxStore = homeSyncOutboxStore,
             relayProber = DefaultRelayProber(),
-            preferencesStore = FileEnclavePreferencesStore(preferencesFile),
+            preferencesStore = FileEnclavePreferencesStore(
+                preferencesFile,
+                allowLoopbackHttp = BuildConfig.DEBUG
+            ),
             relayUrl = "wss://relay.iyou.me"
         )
     }
