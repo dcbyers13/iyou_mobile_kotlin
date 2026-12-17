@@ -75,9 +75,12 @@ fun MainAppScreen(
     // Automatic caller return after OOB approval: HTTP 200 from
     // /auth/mobile-verify/ populates the one-shot post-challenge return URL;
     // hand straight back to the calling browser/app, then consume it.
-    // (The approval dialog dismisses itself via pendingChallenge == null.)
-    LaunchedEffect(state.postChallengeReturnUrl) {
+    // Standalone PWA callers (`source=pwa`) are suppressed: the installed PWA
+    // is already polling `check_challenge_status` in its own cookie jar, so the
+    // return URL stays as a manual "Open in Browser" fallback instead.
+    LaunchedEffect(state.postChallengeReturnUrl, state.lastApprovalWasStandalonePwaCaller) {
         val returnUrl = state.postChallengeReturnUrl ?: return@LaunchedEffect
+        if (state.lastApprovalWasStandalonePwaCaller) return@LaunchedEffect
         try {
             val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(returnUrl)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -87,6 +90,19 @@ fun MainAppScreen(
             // Keep the success dialog's Return fallback visible if no browser handler exists.
         }
         onIntent(EnclaveIntent.ClearPostChallengeReturnUrl)
+    }
+
+    // PWA approvals keep their dialog open with return guidance until the user
+    // taps Done, so hold the last challenge locally (browser approvals dismiss
+    // immediately via `pendingChallenge == null`).
+    var presentedChallenge by remember { mutableStateOf<me.iyou.mobile.core.domain.models.AuthChallenge?>(null) }
+    LaunchedEffect(state.pendingChallenge) {
+        state.pendingChallenge?.let { presentedChallenge = it }
+    }
+    LaunchedEffect(state.pendingChallenge, state.lastApprovalWasStandalonePwaCaller) {
+        if (state.pendingChallenge == null && !state.lastApprovalWasStandalonePwaCaller) {
+            presentedChallenge = null
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -442,17 +458,26 @@ fun MainAppScreen(
             )
         }
 
-        state.pendingChallenge?.let { challenge ->
+        presentedChallenge?.let { challenge ->
             ChallengeApprovalDialog(
                 challenge = challenge,
                 activePersona = state.activePersona,
                 availablePersonas = state.availablePersonas,
                 onApprove = { persona -> onIntent(EnclaveIntent.ApproveChallenge(challenge, persona)) },
-                onReject = { onIntent(EnclaveIntent.RejectChallenge) },
+                onReject = {
+                    presentedChallenge = null
+                    onIntent(EnclaveIntent.RejectChallenge)
+                },
                 status = state.status,
                 unlockMode = state.unlockMode,
                 onApproveWithPassphrase = { passphrase, persona ->
                     onIntent(EnclaveIntent.ApproveChallengeWithPassphrase(challenge, persona, passphrase))
+                },
+                isStandalonePwaCaller = challenge.isStandalonePwaCaller,
+                pwaReturnUrl = state.postChallengeReturnUrl ?: state.lastApprovedChallengeReturnUrl,
+                onDone = {
+                    presentedChallenge = null
+                    onIntent(EnclaveIntent.DismissChallengeSuccess)
                 }
             )
         }
@@ -508,7 +533,8 @@ fun MainAppScreen(
             )
         }
 
-        if (state.status is EnclaveStatus.ChallengeSuccess) {
+        // Suppressed while the PWA return card is showing (it owns the post-approval UI).
+        if (state.status is EnclaveStatus.ChallengeSuccess && presentedChallenge == null) {
             val nextUrl = (state.status as EnclaveStatus.ChallengeSuccess).nextUrlString
             ChallengeSuccessDialog(
                 nextUrl = nextUrl,

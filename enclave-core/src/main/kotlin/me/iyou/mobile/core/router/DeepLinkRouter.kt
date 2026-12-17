@@ -122,6 +122,49 @@ class DeepLinkRouter(val allowLoopbackHttp: Boolean = false) {
          * `http://` is accepted only when [allowLoopbackHttp] is `true`.
          * All other plaintext origins fail closed.
          */
+        /**
+         * Resolves the `next` return target of an `iyouauth://sign` challenge.
+         *
+         * Security invariants:
+         * - Root-relative paths (`/...`, but never protocol-relative `//...`)
+         *   resolve against the already-validated [idpOrigin] and must keep its host.
+         * - Backslashes and control characters are rejected outright: URL parsers
+         *   may normalize `\` to `/`, turning `/\evil.example` into an off-origin redirect.
+         * - Absolute URLs (and every resolved URL) still pass [validateOrigin], so
+         *   cleartext `http://` fails closed outside the debug loopback allowance.
+         */
+        fun resolveNextUrl(raw: String, idpOrigin: URI, allowLoopbackHttp: Boolean = false): URI? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+
+            if (trimmed.contains('\\') || trimmed.any { it.code < 0x20 || it.code == 0x7F }) {
+                throw EnclaveError.InvalidOrigin("Invalid characters in 'next' URL")
+            }
+
+            if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+                val resolved = try {
+                    idpOrigin.resolve(trimmed)
+                } catch (_: Exception) {
+                    throw EnclaveError.InvalidOrigin("Malformed relative 'next' URL: $trimmed")
+                }
+                val resolvedHost = resolved.host?.lowercase()
+                val originHost = idpOrigin.host?.lowercase()
+                if (resolvedHost.isNullOrEmpty() || originHost.isNullOrEmpty() || resolvedHost != originHost) {
+                    throw EnclaveError.InvalidOrigin("Relative 'next' URL escapes IdP origin: $trimmed")
+                }
+                validateOrigin(resolved, allowLoopbackHttp)
+                return resolved
+            }
+
+            val absolute = try {
+                URI.create(trimmed)
+            } catch (_: Exception) {
+                throw EnclaveError.InvalidOrigin("Malformed 'next' URL: $trimmed")
+            }
+            validateOrigin(absolute, allowLoopbackHttp)
+            return absolute
+        }
+
         fun validateOrigin(uri: URI, allowLoopbackHttp: Boolean = false) {
             val scheme = uri.scheme?.lowercase()?.takeIf { it.isNotEmpty() }
                 ?: throw EnclaveError.InvalidOrigin("Missing URL scheme")
@@ -311,42 +354,33 @@ class DeepLinkRouter(val allowLoopbackHttp: Boolean = false) {
 
             validateOrigin(originUri)
 
+            // Parse next URL (base64 / base64url encoded or direct URL) and enforce strict
+            // origin policy. Satellites launched on subdomains (e.g. wun.iyou.me) send a
+            // relative path (`/openid/authorize/?...`), which is resolved against the
+            // already-validated `url` origin (never accepted as a scheme-less absolute URL).
             var nextUrl: URI? = null
             queryParams["next"]?.trim()?.takeIf { it.isNotEmpty() }?.let { nextParam ->
-                // Parse next URL (base64 / base64url encoded or direct URL) and
-                // enforce the same strict origin policy as the IdP origin.
-                val candidateUrl: URI? = run {
-                    var normalizedB64 = nextParam.replace('-', '+').replace('_', '/')
-                    while (normalizedB64.length % 4 != 0) normalizedB64 += "="
-                    val decodedStr = try {
-                        String(Base64.getDecoder().decode(normalizedB64), StandardCharsets.UTF_8)
-                    } catch (_: Exception) {
-                        null
-                    }
-                    if (decodedStr != null && decodedStr.contains("://")) {
-                        try {
-                            URI.create(decodedStr)
-                        } catch (_: Exception) {
-                            null
-                        }
-                    } else {
-                        try {
-                            URI.create(nextParam)
-                        } catch (_: Exception) {
-                            null
-                        }
-                    }
+                var normalizedB64 = nextParam.replace('-', '+').replace('_', '/')
+                while (normalizedB64.length % 4 != 0) normalizedB64 += "="
+                val decodedNext: String? = try {
+                    String(Base64.getDecoder().decode(normalizedB64), StandardCharsets.UTF_8)
+                        .trim()
+                        .takeIf { it.contains("://") || it.startsWith("/") }
+                } catch (_: Exception) {
+                    null
                 }
-                if (candidateUrl != null) {
-                    validateOrigin(candidateUrl)
-                    nextUrl = candidateUrl
-                }
+                nextUrl = resolveNextUrl(decodedNext ?: nextParam, originUri, allowLoopbackHttp)
+            }
+
+            val isPwaSource = queryParams.any { (key, value) ->
+                key.equals("source", ignoreCase = true) && value.equals("pwa", ignoreCase = true)
             }
 
             val challenge = AuthChallenge(
                 challengeId = challengeUuid,
                 idpOrigin = originUri,
                 nextUrl = nextUrl,
+                isStandalonePwaCaller = isPwaSource,
                 createdAtEpochMs = System.currentTimeMillis(),
                 ttlSeconds = 300.0
             )

@@ -891,7 +891,8 @@ class EnclaveStore(
                 _state.value = _state.value.copy(
                     status = nextStatus,
                     postChallengeReturnUrl = null,
-                    lastApprovedChallengeReturnUrl = null
+                    lastApprovedChallengeReturnUrl = null,
+                    lastApprovalWasStandalonePwaCaller = false
                 )
             }
             is EnclaveIntent.ProbeRelay -> {
@@ -1347,8 +1348,17 @@ class EnclaveStore(
                     pendingChallenge = null,
                     postChallengeReturnUrl = returnUrl,
                     lastApprovedChallengeReturnUrl = returnUrl,
+                    // Standalone PWA callers get a manual "Open in Browser"
+                    // fallback: the UI suppresses the auto-open (the PWA is
+                    // already polling on its own isolated cookie jar) but the
+                    // return URL survives.
+                    lastApprovalWasStandalonePwaCaller = challenge.isStandalonePwaCaller,
                     status = EnclaveStatus.ChallengeSuccess(challenge.nextUrlString),
-                    statusMessage = "Authentication Solved: Sovereign Tier Promoted",
+                    statusMessage = if (challenge.isStandalonePwaCaller) {
+                        "Authentication Solved: Swipe back to your Home Screen app"
+                    } else {
+                        "Authentication Solved: Sovereign Tier Promoted"
+                    },
                     error = null
                 )
             }
@@ -2583,6 +2593,7 @@ class EnclaveStore(
             guardianDid = null,
             postChallengeReturnUrl = null,
             lastApprovedChallengeReturnUrl = null,
+            lastApprovalWasStandalonePwaCaller = false,
             recoveryShardBundles = emptyList(),
             isStepUpLockActive = false,
             hasConfiguredPin = false,

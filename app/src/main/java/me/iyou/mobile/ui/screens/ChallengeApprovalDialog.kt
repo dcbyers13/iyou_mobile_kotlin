@@ -13,7 +13,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
+import android.content.Intent
+import android.net.Uri
 import me.iyou.mobile.core.domain.models.AuthChallenge
 import me.iyou.mobile.core.domain.models.EnclaveUnlockMode
 import me.iyou.mobile.core.domain.models.MobileVerifyRequest
@@ -30,8 +33,15 @@ fun ChallengeApprovalDialog(
     onReject: () -> Unit,
     status: EnclaveStatus = EnclaveStatus.Unlocked(null),
     unlockMode: EnclaveUnlockMode = EnclaveUnlockMode.BIOMETRIC_ONLY,
-    onApproveWithPassphrase: (String, Persona) -> Unit = { _, persona -> onApprove(persona) }
+    onApproveWithPassphrase: (String, Persona) -> Unit = { _, persona -> onApprove(persona) },
+    // Standalone PWA callers (`source=pwa`) are already polling for the result:
+    // after approval the dialog stays open with return guidance instead of
+    // auto-launching a browser.
+    isStandalonePwaCaller: Boolean = challenge.isStandalonePwaCaller,
+    pwaReturnUrl: String? = null,
+    onDone: () -> Unit = onReject
 ) {
+    val context = LocalContext.current
     val signablePersonas = remember(availablePersonas) {
         availablePersonas.filter {
             !it.isRootAnchor &&
@@ -108,7 +118,8 @@ fun ChallengeApprovalDialog(
         return
     }
 
-    Dialog(onDismissRequest = onReject) {
+    val showPwaApprovedCard = hasApproved && isStandalonePwaCaller
+    Dialog(onDismissRequest = if (showPwaApprovedCard) onDone else onReject) {
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = colors.card),
@@ -116,6 +127,67 @@ fun ChallengeApprovalDialog(
             border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
+                if (showPwaApprovedCard) {
+                    // Standalone PWA: the browser has an isolated cookie jar and the
+                    // Home Screen app is already polling the challenge status, so never
+                    // yank the user out of it. Offer the browser manually instead.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "✓",
+                            color = EmeraldGreen,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Approved — Return to your Home Screen app",
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Your Home Screen app is already waiting for this approval.",
+                                color = colors.textSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    if (!pwaReturnUrl.isNullOrEmpty()) {
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(pwaReturnUrl))
+                                    )
+                                } catch (_: Exception) {
+                                    // No browser handler installed; Done remains available.
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accent),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, colors.accent.copy(alpha = 0.4f)),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Open in Browser")
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    Button(
+                        onClick = onDone,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Done")
+                    }
+                    return@Column
+                }
+
                 Text(
                     text = "Out-of-Band Auth Request",
                     color = colors.textPrimary,

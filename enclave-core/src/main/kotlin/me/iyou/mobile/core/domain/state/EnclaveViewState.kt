@@ -109,6 +109,12 @@ data class EnclaveViewState(
     val postChallengeReturnUrl: String? = null,
     /** Most recently approved OOB challenge return URL, retained for banner fallback until dismissed. */
     val lastApprovedChallengeReturnUrl: String? = null,
+    /**
+     * `true` when the most recent approval came from a Home Screen PWA (`source=pwa`):
+     * the UI must not auto-open a browser and instead tells the user to return to
+     * their Home Screen app, keeping the return URL as a manual fallback.
+     */
+    val lastApprovalWasStandalonePwaCaller: Boolean = false,
     // Inbound `iyouauth://sign-event` Nostr event signing request awaiting explicit approval.
     val pendingEventSignRequest: NostrEventSignRequest? = null,
     // Output of the most recent approved `iyouauth://sign-event` ceremony (used for return_url redirect).
